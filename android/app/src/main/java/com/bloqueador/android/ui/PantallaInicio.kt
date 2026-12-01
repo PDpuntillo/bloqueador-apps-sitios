@@ -32,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,14 +56,28 @@ import com.bloqueador.android.bloqueo.Servicios
 import com.bloqueador.android.datos.Almacen
 import com.bloqueador.android.datos.AlmacenUso
 import com.bloqueador.android.dominio.Config
+import com.bloqueador.android.dominio.ENFOQUES_POR_DESCANSO_LARGO
 import com.bloqueador.android.dominio.Estado
+import com.bloqueador.android.dominio.Listas
+import com.bloqueador.android.dominio.MOTIVO_HORARIO
+import com.bloqueador.android.dominio.MOTIVO_POMODORO
+import com.bloqueador.android.dominio.MOTIVO_SESION
+import com.bloqueador.android.dominio.Pomodoro
+import com.bloqueador.android.dominio.RANGO_CICLOS
+import com.bloqueador.android.dominio.RANGO_DESCANSO
+import com.bloqueador.android.dominio.RANGO_DESCANSO_LARGO
+import com.bloqueador.android.dominio.RANGO_ENFOQUE
 import com.bloqueador.android.dominio.aInstante
 import com.bloqueador.android.dominio.aLocal
 import com.bloqueador.android.dominio.cuando
 import com.bloqueador.android.dominio.duracion
+import com.bloqueador.android.dominio.enumerar
 import com.bloqueador.android.dominio.etiquetaMinutos
 import com.bloqueador.android.dominio.minutosElegidos
+import com.bloqueador.android.dominio.nombre
+import com.bloqueador.android.dominio.pausasEnCurso
 import com.bloqueador.android.dominio.plural
+import com.bloqueador.android.dominio.textoRestante
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
@@ -100,10 +115,13 @@ fun PantallaInicio(
     servicios: EstadoServicios,
     avisar: (String) -> Unit,
     refrescarServicios: () -> Unit,
+    alVerHistorial: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Con modo estricto y el bloqueo de apps funcionando, las pantallas de Ajustes no se abren.
     val bloqueoEstricto = estado.activo && config.modoEstricto && servicios.accesibilidad
+    // Se vuelve a leer cada segundo (con [ahora]), por si se acaba un límite.
+    val historial = remember(ahora) { AlmacenUso.historial() }
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -112,6 +130,8 @@ fun PantallaInicio(
     ) {
         TarjetaEstado(config, estado, ahora)
         TarjetaSesion(config, estado, ahora, servicios, avisar)
+        TarjetaPomodoro(config, ahora, servicios, avisar)
+        TarjetaRacha(config, historial, ahora.toLocalDate(), alVerHistorial)
         TarjetaRequisitos(servicios, bloqueoEstricto, config.modoEstricto, avisar, refrescarServicios)
     }
 }
@@ -126,16 +146,24 @@ private fun TarjetaEstado(config: Config, estado: Estado, ahora: LocalDateTime) 
     val detalle: String
     if (activo) {
         val origen = when (estado.motivo) {
-            "sesión" -> "Sesión de concentración"
-            "horario" -> "Horario programado"
-            else -> "Sesión y horario"
+            MOTIVO_SESION -> "Sesión de concentración"
+            MOTIVO_HORARIO -> "Horario programado"
+            MOTIVO_POMODORO -> "Enfoque del Pomodoro"
+            else -> estado.motivo.replaceFirstChar { it.uppercase() }
         }
         val hasta = estado.hasta
         titulo = "Bloqueo activo"
-        detalle = when {
+        val cuanto = when {
             estado.permanente -> "$origen · sin fin: tus horarios cubren toda la semana. Quita alguno en Horarios."
             hasta != null -> "$origen · termina ${cuando(hasta, ahora)} · faltan ${duracion(ahora, hasta)}"
             else -> origen
+        }
+        // Con varios perfiles, cuáles se bloquean y por qué.
+        detalle = if (config.perfiles.size > 1 && estado.perfiles.isNotEmpty()) {
+            cuanto + "\nPerfiles bloqueados: " +
+                estado.perfiles.entries.joinToString(", ") { (n, m) -> "$n (${enumerar(m.toList())})" }
+        } else {
+            cuanto
         }
     } else {
         val proximo = config.proximoInicio(ahora)
@@ -146,15 +174,27 @@ private fun TarjetaEstado(config: Config, estado: Estado, ahora: LocalDateTime) 
             "Inicia una sesión de concentración o programa un horario."
         }
     }
-    val resumen = listOf(
-        plural(config.sitios.size, "sitio", "sitios"),
-        plural(config.apps.size, "aplicación", "aplicaciones"),
+    // Lo de todos los perfiles, sin repetir.
+    val todas = config.todasLasListas
+    val resumen = listOfNotNull(
+        config.perfiles.size.takeIf { it > 1 }?.let { plural(it, "perfil", "perfiles") },
+        plural(todas.sitios.size, "sitio", "sitios"),
+        plural(todas.apps.size, "aplicación", "aplicaciones"),
+        todas.partes.takeIf { it.isNotEmpty() }?.let { plural(it.size, "parte", "partes") },
         plural(config.horarios.size, "horario", "horarios"),
         plural(config.limites.size, "límite diario", "límites diarios"),
     ).joinToString(" · ") + when (val n = AlmacenUso.agotados(config).size) {
         0 -> ""
-        1 -> "\nA 1 límite se le acabó el tiempo de hoy (hasta las 00:00)."
-        else -> "\nA $n límites se les acabó el tiempo de hoy (hasta las 00:00)."
+        1 -> "\n1 límite diario bloquea lo suyo hasta las 00:00."
+        else -> "\n$n límites diarios bloquean lo suyo hasta las 00:00."
+    }
+    // Las pausas conscientes en curso: "En pausa: Instagram hasta las 18:05". La de todo un
+    // servicio (la app y sus sitios) es una sola línea, con el nombre del servicio.
+    val context = LocalContext.current
+    val pausas = pausasEnCurso(AlmacenUso.pausasActivas()).map { p ->
+        val local = aLocal(Instant.ofEpochMilli(p.finMs))
+        "En pausa: ${p.servicio ?: nombreObjetivo(context, p.claves.first())} hasta las " +
+            "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
     }
 
     Surface(
@@ -173,6 +213,7 @@ private fun TarjetaEstado(config: Config, estado: Estado, ahora: LocalDateTime) 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(titulo, style = MaterialTheme.typography.titleLarge, color = colores.texto)
                 Text(detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                pausas.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
                 Text(resumen, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -196,13 +237,23 @@ private fun TarjetaSesion(
     var textoHoras by rememberSaveable { mutableStateOf("") }
     var textoMinutos by rememberSaveable { mutableStateOf("") }
     var dialogo by remember { mutableStateOf<DialogoSesion?>(null) }
+    var perfilElegido by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Las casillas, si tienen algo escrito, mandan sobre los chips.
     val escrito = textoHoras.isNotBlank() || textoMinutos.isNotBlank()
     val minutos: Int? = if (escrito) minutosElegidos(textoHoras, textoMinutos) else elegido
     val invalido = escrito && minutos == null
+    // Con una sesión en curso, se extiende con su perfil (cambiarlo podría aflojarla). Si no, el
+    // elegido o, por defecto, el de la última sesión.
+    val enCurso = config.sesionActiva(aInstante(ahora))
+    val perfil = config.perfil(if (enCurso) config.sesionPerfil else perfilElegido ?: config.sesionPerfil).nombre
 
     Tarjeta(titulo = "Sesión de concentración") {
+        if (config.perfiles.size > 1) {
+            Text("Perfil", style = MaterialTheme.typography.bodyMedium)
+            ChipsPerfil(config.perfiles, perfil, onElegir = { perfilElegido = it }, habilitado = !enCurso)
+            if (enCurso) TextoAyuda("La sesión en curso sigue con su perfil.")
+        }
         Text("Bloquear durante", style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MINUTOS_RAPIDOS.forEach { m ->
@@ -250,7 +301,7 @@ private fun TarjetaSesion(
                 val m = minutos
                 if (m != null) {
                     foco.clearFocus()
-                    dialogo = prepararSesion(m)
+                    dialogo = prepararSesion(m, perfil)
                 }
             },
             enabled = minutos != null,
@@ -273,9 +324,9 @@ private fun TarjetaSesion(
         is DialogoSesion.Confirmar -> DialogoConfirmar(
             titulo = if (estado.activo) "Extender bloqueo" else "Confirmar bloqueo",
             // Se arma con la hora actual: si el diálogo sigue abierto, el fin que muestra avanza.
-            texto = textoConfirmacion(d.minutos, config, servicios, ahora),
+            texto = textoConfirmacion(d.minutos, perfil, config, servicios, ahora),
             textoConfirmar = if (estado.activo) "Extender" else "Empezar",
-            onConfirmar = { dialogo = empezarSesion(d.minutos, context, avisar) },
+            onConfirmar = { dialogo = empezarSesion(d.minutos, perfil, context, avisar) },
             onCancelar = { dialogo = null },
         )
     }
@@ -285,29 +336,29 @@ private fun TarjetaSesion(
 private fun finSesion(ahora: LocalDateTime, minutos: Int): LocalDateTime =
     aLocal(aInstante(ahora).plus(minutos.toLong(), ChronoUnit.MINUTES))
 
-/** Decide qué diálogo mostrar al tocar "Iniciar bloqueo" (con la configuración guardada). */
-private fun prepararSesion(minutos: Int): DialogoSesion {
+/** Decide qué diálogo mostrar al tocar "Iniciar bloqueo" con el perfil [perfil] (con la configuración guardada). */
+private fun prepararSesion(minutos: Int, perfil: String): DialogoSesion {
     val cfg = Almacen.config
-    if (cfg.sitios.isEmpty() && cfg.apps.isEmpty()) {
-        return DialogoSesion.Aviso("Nada que bloquear", "Primero agrega sitios web o aplicaciones a tus listas.")
+    if (cfg.listasDe(perfil).vacias) {
+        return DialogoSesion.Aviso("Nada que bloquear", textoNadaQueBloquear(cfg, perfil))
     }
     val inicio = Instant.now()
     val ahora = aLocal(inicio)
     val fin = inicio.plus(minutos.toLong(), ChronoUnit.MINUTES)
-    return avisoBloqueoMasLargo(cfg.estado(ahora), fin, ahora) ?: DialogoSesion.Confirmar(minutos)
+    return avisoBloqueoMasLargo(cfg, perfil, fin, ahora) ?: DialogoSesion.Confirmar(minutos)
 }
 
 /**
  * Al confirmar: el fin se cuenta desde este momento, no desde que se abrió el diálogo.
  * Devuelve el aviso que hay que mostrar si ya hay un bloqueo más largo, o null.
  */
-private fun empezarSesion(minutos: Int, context: Context, avisar: (String) -> Unit): DialogoSesion? {
+private fun empezarSesion(minutos: Int, perfil: String, context: Context, avisar: (String) -> Unit): DialogoSesion? {
     val inicio = Instant.now().truncatedTo(ChronoUnit.SECONDS)
     val ahora = aLocal(inicio)
     val fin = inicio.plus(minutos.toLong(), ChronoUnit.MINUTES)
     val actual = Almacen.config.estado(ahora)
-    avisoBloqueoMasLargo(actual, fin, ahora)?.let { return it }
-    guardarSesion(fin)
+    avisoBloqueoMasLargo(Almacen.config, perfil, fin, ahora)?.let { return it }
+    Almacen.actualizar { it.conSesion(fin, perfil, inicio) }
     reafirmarVpn(context)
     val que = if (actual.activo) "Bloqueo extendido" else "Bloqueo iniciado"
     val finLocal = aLocal(fin)
@@ -333,8 +384,12 @@ private fun textoEncadenado(previsto: Estado, fin: LocalDateTime, ahora: LocalDa
     }
 }
 
-/** Aviso si el bloqueo en curso ya dura al menos hasta [fin] (o no termina nunca); si no, null. */
-private fun avisoBloqueoMasLargo(estado: Estado, fin: Instant, ahora: LocalDateTime): DialogoSesion.Aviso? {
+/**
+ * Aviso si el perfil [perfil] ya está bloqueado al menos hasta [fin] (o sin fin); si no, null.
+ * Se mira por perfil: un horario de otro perfil no impide una sesión con este.
+ */
+private fun avisoBloqueoMasLargo(cfg: Config, perfil: String, fin: Instant, ahora: LocalDateTime): DialogoSesion.Aviso? {
+    val estado = cfg.soloPerfil(perfil).estado(ahora)
     if (!estado.activo) return null
     if (estado.permanente) {
         return DialogoSesion.Aviso(
@@ -346,22 +401,55 @@ private fun avisoBloqueoMasLargo(estado: Estado, fin: Instant, ahora: LocalDateT
     // estado.hasta ya es el fin real: incluye los horarios que empiezan justo al terminar otro.
     val hasta = estado.hasta ?: return null
     if (aInstante(hasta).isBefore(fin)) return null
-    return DialogoSesion.Aviso("Ya hay un bloqueo más largo", "El bloqueo actual ya termina ${cuando(hasta, ahora)}.")
+    val que = if (cfg.perfiles.size > 1) "El perfil «${cfg.perfil(perfil).nombre}» ya está bloqueado" else "El bloqueo actual ya dura"
+    return DialogoSesion.Aviso("Ya hay un bloqueo más largo", "$que hasta ${cuando(hasta, ahora)}.")
+}
+
+/** "Primero agrega sitios web, aplicaciones o partes ... al perfil «Trabajo»." */
+private fun textoNadaQueBloquear(cfg: Config, perfil: String): String =
+    "Primero agrega sitios web, aplicaciones o partes (como YouTube Shorts) a " +
+        if (cfg.perfiles.size > 1) "las listas del perfil «$perfil»." else "tus listas."
+
+/** "3 sitios, 2 aplicaciones y 1 parte" (las partes solo si hay alguna). */
+private fun resumenListas(listas: Listas): String =
+    enumerar(
+        listOfNotNull(
+            plural(listas.sitios.size, "sitio", "sitios"),
+            plural(listas.apps.size, "aplicación", "aplicaciones"),
+            listas.partes.takeIf { it.isNotEmpty() }?.let { plural(it.size, "parte", "partes") },
+        )
+    )
+
+/** Lo que falta activar para que [listas] se bloqueen de verdad (más abajo en Inicio), o null si nada. */
+private fun textoFaltan(listas: Listas, servicios: EstadoServicios): String? {
+    val faltan = buildList {
+        if (listas.usaAccesibilidad && !servicios.accesibilidad) add("activar el bloqueo de apps")
+        // Con el filtro en el túnel de paso, al empezar el bloqueo vuelve solo al túnel normal:
+        // no falta activarlo, sino que salga a internet.
+        if (listas.sitiosEnteros.isNotEmpty() && servicios.vpnSinRed) {
+            add("revisar el bloqueo de sitios")
+        } else if (listas.sitiosEnteros.isNotEmpty() && !servicios.vpnActiva) {
+            add("activar el bloqueo de sitios")
+        }
+        if (listas.sitiosEnteros.isNotEmpty() && servicios.dnsPrivadoEstricto) add("cambiar el DNS privado")
+    }
+    return if (faltan.isEmpty()) null else "Atención: falta ${enumerar(faltan)} (más abajo en esta pantalla)."
 }
 
 /** Texto del diálogo de confirmación, armado con la hora actual. */
 private fun textoConfirmacion(
     minutos: Int,
+    perfil: String,
     cfg: Config,
     servicios: EstadoServicios,
     ahora: LocalDateTime,
 ): String {
-    val que = plural(cfg.sitios.size, "sitio", "sitios") + " y " +
-        plural(cfg.apps.size, "aplicación", "aplicaciones")
+    val listas = cfg.listasDe(perfil)
+    val dePerfil = if (cfg.perfiles.size > 1) " del perfil «$perfil»" else ""
     val fin = finSesion(ahora, minutos)
-    val texto = StringBuilder("Se bloquearán $que hasta ${cuando(fin, ahora)}.")
+    val texto = StringBuilder("Se bloquearán ${resumenListas(listas)}$dePerfil hasta ${cuando(fin, ahora)}.")
     // Va justo después, para que el "hasta entonces" de abajo se lea como el fin real.
-    val previsto = cfg.copy(sesionFin = aInstante(fin)).estado(ahora)
+    val previsto = cfg.conSesion(aInstante(fin), perfil, aInstante(ahora)).estado(ahora)
     textoEncadenado(previsto, fin, ahora)?.let { texto.append(' ').append(it) }
     if (cfg.modoEstricto) {
         texto.append("\n\nNo podrás detenerlo ni quitar elementos de las listas hasta entonces.")
@@ -372,39 +460,135 @@ private fun textoConfirmacion(
                 "activa el modo estricto en la pestaña Ajustes."
         )
     }
-    if (cfg.sitios.isNotEmpty()) {
+    if (listas.sitiosEnteros.isNotEmpty()) {
         texto.append(
             "\n\nSi ya tienes abierto algún sitio de tu lista, cierra esa pestaña: una página " +
                 "abierta puede seguir funcionando un rato."
         )
     }
-    val faltan = buildList {
-        if (cfg.apps.isNotEmpty() && !servicios.accesibilidad) add("activar el bloqueo de apps")
-        // Con el filtro en el túnel de paso, al empezar el bloqueo vuelve solo al túnel normal:
-        // no falta activarlo, sino que salga a internet.
-        if (cfg.sitios.isNotEmpty() && servicios.vpnSinRed) {
-            add("revisar el bloqueo de sitios")
-        } else if (cfg.sitios.isNotEmpty() && !servicios.vpnActiva) {
-            add("activar el bloqueo de sitios")
-        }
-        if (cfg.sitios.isNotEmpty() && servicios.dnsPrivadoEstricto) add("cambiar el DNS privado")
-    }
-    if (faltan.isNotEmpty()) {
-        texto.append("\n\nAtención: falta ${enumerar(faltan)} (más abajo en esta pantalla).")
-    }
+    textoFaltan(listas, servicios)?.let { texto.append("\n\n").append(it) }
     return texto.toString()
 }
 
-/** "a", "a y b", "a, b y c". */
-private fun enumerar(partes: List<String>): String =
-    if (partes.size < 2) partes.joinToString() else partes.dropLast(1).joinToString(", ") + " y " + partes.last()
+// ------------------------------------------------------------------------------- Pomodoro
 
-/** Guarda el fin de la sesión. Nunca acorta una sesión que ya termina más tarde. */
-private fun guardarSesion(fin: Instant) {
-    Almacen.actualizar { c ->
-        val actual = c.sesionFin
-        if (actual != null && actual.isAfter(fin)) c else c.copy(sesionFin = fin)
+/**
+ * El Pomodoro: sin correr, sus ajustes (que quedan guardados como los últimos usados), el perfil
+ * y el botón para empezar; corriendo, la fase y lo que le queda. Durante un enfoque no se puede
+ * detener (como una sesión); en un descanso, sí.
+ */
+@Composable
+private fun TarjetaPomodoro(config: Config, ahora: LocalDateTime, servicios: EstadoServicios, avisar: (String) -> Unit) {
+    val context = LocalContext.current
+    var confirmar by rememberSaveable { mutableStateOf(false) }
+    var aviso by rememberSaveable { mutableStateOf<String?>(null) }
+    val p = config.pomodoro
+    val instante = aInstante(ahora)
+    val fase = p.fase(instante)
+    val variosPerfiles = config.perfiles.size > 1
+
+    /** Guarda los ajustes (solo sin Pomodoro corriendo: si no, no cambia nada). */
+    fun ajustar(cambio: (Pomodoro) -> Pomodoro) {
+        Almacen.actualizar { c -> c.conAjustesPomodoro(cambio(c.pomodoro), Instant.now()) ?: c }
     }
+
+    Tarjeta(titulo = "Pomodoro") {
+        if (fase != null) {
+            val colores = coloresEstado(rojo = fase.enfoque)
+            val que = if (fase.enfoque) "Enfoque ${fase.numero} de ${p.ciclos}" else fase.nombre()
+            Text(
+                "$que · ${textoRestante(fase.restanteMs(instante))}",
+                style = MaterialTheme.typography.titleLarge,
+                color = colores.texto,
+            )
+            val perfil = if (variosPerfiles) " el perfil «${config.perfil(p.perfil).nombre}»" else " tus listas"
+            TextoAyuda(
+                if (fase.enfoque) {
+                    "Durante el enfoque se bloquean$perfil."
+                } else {
+                    "En el descanso no se bloquea nada por el Pomodoro. Después sigue el enfoque ${fase.numero + 1}."
+                }
+            )
+            p.fin?.let { TextoAyuda("Termina ${cuando(aLocal(it), ahora)}.") }
+            if (fase.enfoque) {
+                AvisoBloqueo("No puedes detenerlo durante un enfoque: espera al descanso.")
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        Almacen.actualizar { c -> c.conPomodoroDetenido(Instant.now()) ?: c }
+                        avisar("Pomodoro detenido.")
+                    },
+                ) { Text("Detener") }
+            }
+        } else {
+            TextoAyuda(
+                "Enfoque y descanso alternados. Durante cada enfoque se bloquea un perfil; en los " +
+                    "descansos, nada. Cada $ENFOQUES_POR_DESCANSO_LARGO enfoques, el descanso es el largo."
+            )
+            FilaNumero("Enfoque", p.enfoque, RANGO_ENFOQUE, paso = 5, unidad = "min") { v -> ajustar { it.copy(enfoque = v) } }
+            FilaNumero("Descanso", p.descanso, RANGO_DESCANSO, unidad = "min") { v -> ajustar { it.copy(descanso = v) } }
+            FilaNumero("Descanso largo", p.descansoLargo, RANGO_DESCANSO_LARGO, paso = 5, unidad = "min") { v ->
+                ajustar { it.copy(descansoLargo = v) }
+            }
+            FilaNumero("Enfoques", p.ciclos, RANGO_CICLOS) { v -> ajustar { it.copy(ciclos = v) } }
+            if (variosPerfiles) {
+                Text("Perfil", style = MaterialTheme.typography.bodyMedium)
+                ChipsPerfil(config.perfiles, config.perfil(p.perfil).nombre, onElegir = { n -> ajustar { it.copy(perfil = n) } })
+            }
+            TextoAyuda("En total, ${etiquetaMinutos(p.minutosTotales)}: terminaría ${cuando(aLocal(instante.plusSeconds(p.minutosTotales * 60L)), ahora)}.")
+            Button(
+                onClick = {
+                    val cfg = Almacen.config
+                    if (cfg.listasDe(cfg.pomodoro.perfil).vacias) {
+                        aviso = textoNadaQueBloquear(cfg, cfg.perfil(cfg.pomodoro.perfil).nombre)
+                    } else {
+                        confirmar = true
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Empezar Pomodoro")
+            }
+        }
+    }
+
+    aviso?.let { DialogoAviso(titulo = "Nada que bloquear", texto = it, onCerrar = { aviso = null }) }
+    if (confirmar) {
+        DialogoConfirmar(
+            titulo = "Empezar Pomodoro",
+            texto = textoConfirmarPomodoro(config, servicios, ahora),
+            textoConfirmar = "Empezar",
+            onConfirmar = {
+                confirmar = false
+                val inicio = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+                var empezado = false
+                Almacen.actualizar { c -> c.conPomodoroIniciado(c.pomodoro, inicio)?.also { empezado = true } ?: c }
+                if (empezado) {
+                    reafirmarVpn(context)
+                    avisar("Pomodoro iniciado: enfoque de ${etiquetaMinutos(Almacen.config.pomodoro.enfoque)}.")
+                } else {
+                    avisar("El Pomodoro ya está en marcha.")
+                }
+            },
+            onCancelar = { confirmar = false },
+        )
+    }
+}
+
+/** Lo que dice el diálogo antes de empezar el Pomodoro, con sus ajustes guardados. */
+private fun textoConfirmarPomodoro(cfg: Config, servicios: EstadoServicios, ahora: LocalDateTime): String {
+    val p = cfg.pomodoro
+    val perfil = cfg.perfil(p.perfil).nombre
+    val listas = cfg.listasDe(perfil)
+    val dePerfil = if (cfg.perfiles.size > 1) " del perfil «$perfil»" else ""
+    val fin = aLocal(aInstante(ahora).plusSeconds(p.minutosTotales * 60L))
+    val texto = StringBuilder(
+        "${plural(p.ciclos, "enfoque", "enfoques")} de ${etiquetaMinutos(p.enfoque)}. Durante cada enfoque se " +
+            "bloquearán ${resumenListas(listas)}$dePerfil. Terminaría ${cuando(fin, ahora)}." +
+            "\n\nNo podrás detenerlo durante un enfoque, solo en los descansos."
+    )
+    textoFaltan(listas, servicios)?.let { texto.append("\n\n").append(it) }
+    return texto.toString()
 }
 
 // ------------------------------------------------------------------- lista de comprobación

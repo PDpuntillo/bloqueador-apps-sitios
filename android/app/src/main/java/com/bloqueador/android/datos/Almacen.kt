@@ -3,6 +3,7 @@ package com.bloqueador.android.datos
 import android.content.Context
 import android.content.SharedPreferences
 import com.bloqueador.android.dominio.Config
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -45,6 +46,15 @@ object Almacen {
         }
         oyentes.forEach { it(nueva) }
         return nueva
+    }
+
+    /**
+     * Si el Pomodoro ya terminó su último enfoque, pone su inicio en null (como una sesión
+     * vencida). Lo llaman el servicio de accesibilidad y la interfaz; si no hace falta, no guarda.
+     */
+    fun limpiarVencidos() {
+        val ahora = Instant.now()
+        if (config.pomodoro.terminado(ahora)) actualizar { it.sinVencidos(ahora) }
     }
 
     /** Registra un oyente de cambios. Devuelve una función para darlo de baja. */

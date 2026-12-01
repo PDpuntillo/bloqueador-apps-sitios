@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,21 +42,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bloqueador.android.datos.Almacen
 import com.bloqueador.android.dominio.Config
-import com.bloqueador.android.dominio.Dominios
 import com.bloqueador.android.dominio.Estado
+import com.bloqueador.android.dominio.PARTES
 import com.bloqueador.android.dominio.SITIOS_RAPIDOS
 import com.bloqueador.android.dominio.SitioRapido
-import java.time.LocalDateTime
+import com.bloqueador.android.dominio.normalizarSitio
 
 /**
- * Confirmación pendiente en Sitios. Al confirmar se agregan [sitios] y se bloquean [apps].
- * [rapido] es el nombre del botón de "Agregar rápido" que la abrió ("" si no). Después de
+ * Confirmación pendiente en Sitios. Al confirmar se agregan [sitios] y [partes], y se bloquean
+ * [apps]. [rapido] es el nombre del botón de "Agregar rápido" que la abrió ("" si no). Después de
  * agregar sus sitios se ofrece bloquear también sus apps. [escrito] indica que los sitios
  * vienen del campo de texto, que se vacía al confirmar.
  */
@@ -65,6 +68,7 @@ private class Pendiente(
     val apps: List<String>,
     val rapido: String,
     val escrito: Boolean,
+    val partes: List<String> = emptyList(),
 )
 
 /** Así el diálogo sigue abierto al girar la pantalla. */
@@ -73,7 +77,7 @@ private val GUARDAR_PENDIENTE = listSaver<Pendiente?, Any>(
         if (p == null) {
             emptyList()
         } else {
-            listOf(p.titulo, p.texto, ArrayList(p.sitios), ArrayList(p.apps), p.rapido, p.escrito)
+            listOf(p.titulo, p.texto, ArrayList(p.sitios), ArrayList(p.apps), p.rapido, p.escrito, ArrayList(p.partes))
         }
     },
     restore = { l ->
@@ -84,29 +88,25 @@ private val GUARDAR_PENDIENTE = listSaver<Pendiente?, Any>(
             apps = (l[3] as List<*>).filterIsInstance<String>(),
             rapido = l[4] as String,
             escrito = l[5] as Boolean,
+            partes = (l[6] as List<*>).filterIsInstance<String>(),
         )
     },
 )
 
-/** True si [texto] trae una página concreta ("reddit.com/r/algo"), no solo el sitio. */
-private fun tienePagina(texto: String): Boolean =
-    texto.substringAfter("://").dropWhile { it != '/' && it != '?' && it != '#' }.trim('/').isNotEmpty()
+/** Lo que se aclara al agregar una dirección con ruta. */
+private const val SOLO_ESA_PARTE = "Se bloquea solo esa parte del sitio, y solo en el navegador."
 
-/** "Se agregará x.com. Hay un bloqueo activo: ..." para confirmar sitios durante un bloqueo. */
-private fun textoSitiosEnBloqueo(dominios: List<String>, estado: Estado): String {
-    val hasta = hastaQueTermine(estado, LocalDateTime.now())
-    return if (dominios.size == 1) {
-        "Se agregará ${dominios[0]}. Hay un bloqueo activo: se bloqueará de inmediato y no podrás " +
-            "quitarlo $hasta."
+/** "Se agregará x.com. Este perfil está en uso: ..." para confirmar sitios de un perfil en uso ([estado]). */
+private fun textoSitiosEnBloqueo(dominios: List<String>, estado: Estado): String =
+    if (dominios.size == 1) {
+        "Se agregará ${dominios[0]}. " + textoAgregarEnBloqueo(estado, "este sitio", "lo")
     } else {
-        "Se agregarán: ${dominios.joinToString(", ")}. Hay un bloqueo activo: se bloquearán de " +
-            "inmediato y no podrás quitarlos $hasta."
+        "Se agregarán: ${dominios.joinToString(", ")}. " + textoAgregarEnBloqueo(estado, "estos sitios", "los", plural = true)
     }
-}
 
-/** Apps de [sitio] que están instaladas (y activadas) pero todavía no están bloqueadas. */
-private fun appsSinBloquear(context: Context, sitio: SitioRapido): List<String> {
-    val bloqueadas = Almacen.config.apps
+/** Apps de [sitio] que están instaladas (y activadas) pero todavía no están en el perfil [perfil]. */
+private fun appsSinBloquear(context: Context, sitio: SitioRapido, perfil: String): List<String> {
+    val bloqueadas = Almacen.config.listasDe(perfil).apps
     val pm = context.packageManager
     return sitio.apps.filter { it !in bloqueadas && instalada(pm, it) }
 }
@@ -129,7 +129,9 @@ private fun instalada(pm: PackageManager, paquete: String): Boolean = try {
 @Composable
 fun PantallaSitios(
     config: Config,
-    bloqueado: Boolean,
+    enUso: Boolean,
+    perfil: String,
+    alElegirPerfil: (String) -> Unit,
     avisar: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -138,26 +140,25 @@ fun PantallaSitios(
     var texto by rememberSaveable { mutableStateOf("") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var pendiente by rememberSaveable(stateSaver = GUARDAR_PENDIENTE) { mutableStateOf<Pendiente?>(null) }
-    val actuales = remember(config.sitios) { config.sitios.toHashSet() }
+    val listas = config.listasDe(perfil)
+    val actuales = remember(listas.sitios) { listas.sitios.toHashSet() }
+
+    /** Las listas guardadas del perfil elegido (no las que muestra la pantalla). */
+    fun guardadas() = Almacen.config.listasDe(perfil)
 
     /** Guarda los dominios y dice cuáles se agregaron. */
     fun guardar(dominios: List<String>, aclaracion: String = "") {
-        Almacen.actualizar { c -> c.copy(sitios = unirOrdenado(c.sitios, dominios)) }
+        Almacen.actualizar { c -> c.conListas(perfil) { it.copy(sitios = it.sitios + dominios) } }
         avisar("Agregado: ${dominios.joinToString(", ")}$aclaracion.")
     }
 
     /** Si la app del botón rápido [nombre] está instalada y sin bloquear, ofrece bloquearla. */
     fun ofrecerApps(nombre: String) {
         val sitio = SITIOS_RAPIDOS.find { it.nombre == nombre } ?: return
-        val apps = appsSinBloquear(context, sitio)
+        val apps = appsSinBloquear(context, sitio, perfil)
         if (apps.isEmpty()) return
-        val estado = Almacen.config.estado()
-        val aviso = if (estado.activo) {
-            "\n\nHay un bloqueo activo: se bloqueará de inmediato y no podrás quitarla " +
-                "${hastaQueTermine(estado, LocalDateTime.now())}."
-        } else {
-            ""
-        }
+        val estado = bloqueoDelPerfil(perfil)
+        val aviso = if (estado != null) "\n\n" + textoAgregarEnBloqueo(estado, "su app", "la") else ""
         pendiente = Pendiente(
             titulo = "Bloquear la app de $nombre",
             texto = "La app de $nombre puede saltarse el filtro de sitios. ¿Bloquearla también?$aviso",
@@ -169,15 +170,15 @@ fun PantallaSitios(
     }
 
     fun agregarRapido(sitio: SitioRapido) {
-        val faltan = sitio.dominios.filter { it !in Almacen.config.sitios }.distinct()
+        val faltan = sitio.dominios.filter { it !in guardadas().sitios }.distinct()
         if (faltan.isEmpty()) {
             avisar("${sitio.nombre} ya está en la lista.")
             return
         }
-        val estado = Almacen.config.estado()
-        if (estado.activo) {
+        val estado = bloqueoDelPerfil(perfil)
+        if (estado != null) {
             pendiente = Pendiente(
-                titulo = "¿Bloquear ${sitio.nombre} ahora?",
+                titulo = "¿Bloquear ${sitio.nombre}?",
                 texto = textoSitiosEnBloqueo(faltan, estado),
                 sitios = faltan,
                 apps = emptyList(),
@@ -193,46 +194,90 @@ fun PantallaSitios(
     fun agregarEscrito() {
         val escrito = texto.trim()
         if (escrito.isEmpty()) return
-        val dominio = Dominios.normalizar(escrito)
-        if (dominio == null) {
-            error = "«$escrito» no parece una dirección web. Ejemplo: youtube.com"
+        // Un sitio entero ("reddit.com") o una dirección con ruta ("reddit.com/r/popular").
+        val sitio = normalizarSitio(escrito)
+        if (sitio == null) {
+            error = "«$escrito» no parece una dirección web. Ejemplo: youtube.com o reddit.com/r/popular"
             return
         }
         // El aviso va en el propio campo: un aviso abajo quedaría tapado por el teclado.
-        if (dominio in Almacen.config.sitios) {
-            error = "«$dominio» ya está en la lista."
+        if (sitio in guardadas().sitios) {
+            error = "«$sitio» ya está en la lista."
+            return
+        }
+        val dominio = sitio.substringBefore('/')
+        if (sitio != dominio && dominio in guardadas().sitios) {
+            error = "«$dominio» ya está en la lista: se bloquea entero."
             return
         }
         error = null
-        val pagina = tienePagina(escrito)
-        val estado = Almacen.config.estado()
-        if (estado.activo) {
+        val conRuta = sitio != dominio
+        val estado = bloqueoDelPerfil(perfil)
+        if (estado != null) {
             foco.clearFocus()
             pendiente = Pendiente(
-                titulo = "¿Bloquear $dominio ahora?",
-                texto = textoSitiosEnBloqueo(listOf(dominio), estado) +
-                    if (pagina) " Se bloqueará el sitio entero, no solo esa página." else "",
-                sitios = listOf(dominio),
+                titulo = "¿Bloquear $sitio?",
+                texto = textoSitiosEnBloqueo(listOf(sitio), estado) + if (conRuta) " $SOLO_ESA_PARTE" else "",
+                sitios = listOf(sitio),
                 apps = emptyList(),
                 rapido = "",
                 escrito = true,
             )
         } else {
-            guardar(listOf(dominio), if (pagina) " (el sitio entero, no solo esa página)" else "")
+            guardar(listOf(sitio), if (conRuta) " (solo esa parte del sitio, en el navegador)" else "")
             texto = ""
             foco.clearFocus()
         }
     }
 
     fun quitar(sitio: String) {
-        if (quitarSiLibre { c -> c.copy(sitios = c.sitios - sitio) }) {
+        if (quitarDePerfil(perfil) { c -> c.conListas(perfil) { it.copy(sitios = it.sitios - sitio) } }) {
             avisar("Quitado: $sitio.")
         } else {
-            avisar("No puedes quitar sitios durante un bloqueo.")
+            avisar(NO_QUITAR_EN_USO)
+        }
+    }
+
+    /** Agrega la parte [clave] a la lista; si el perfil está en uso, antes lo confirma. */
+    fun agregarParte(clave: String) {
+        val nombre = PARTES[clave] ?: clave
+        val estado = bloqueoDelPerfil(perfil)
+        if (estado != null) {
+            pendiente = Pendiente(
+                titulo = "¿Bloquear $nombre?",
+                texto = textoAgregarEnBloqueo(estado, nombre, "lo"),
+                sitios = emptyList(),
+                apps = emptyList(),
+                rapido = "",
+                escrito = false,
+                partes = listOf(clave),
+            )
+        } else {
+            Almacen.actualizar { c -> c.conListas(perfil) { it.copy(partes = it.partes + clave) } }
+            avisar("Agregado: $nombre.")
+        }
+    }
+
+    fun quitarParte(clave: String) {
+        val nombre = PARTES[clave] ?: clave
+        if (quitarDePerfil(perfil) { c -> c.conListas(perfil) { it.copy(partes = it.partes - clave) } }) {
+            avisar("Quitado: $nombre.")
+        } else {
+            avisar(NO_QUITAR_EN_USO)
         }
     }
 
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(top = 8.dp, bottom = MARGEN)) {
+        item(key = "perfiles") {
+            BarraPerfiles(
+                config = config,
+                elegido = perfil,
+                enUso = enUso,
+                onElegir = alElegirPerfil,
+                avisar = avisar,
+                modifier = Modifier.padding(start = MARGEN, end = MARGEN, bottom = 8.dp),
+            )
+        }
         item(key = "campo") {
             val mensajeError = error
             Row(
@@ -249,7 +294,7 @@ fun PantallaSitios(
                     },
                     modifier = Modifier.weight(1f),
                     label = { Text("Dirección web") },
-                    placeholder = { Text("youtube.com") },
+                    placeholder = { Text("youtube.com o reddit.com/r/popular") },
                     singleLine = true,
                     isError = mensajeError != null,
                     supportingText = if (mensajeError == null) null else {
@@ -266,8 +311,8 @@ fun PantallaSitios(
         }
         item(key = "ayuda") {
             TextoAyuda(
-                "También se bloquean sus subdominios (www., m., etc.). Si escribes una página, " +
-                    "se bloquea el sitio entero.",
+                "También se bloquean sus subdominios (www., m., etc.). Una dirección con ruta, como " +
+                    "reddit.com/r/popular, bloquea solo esa parte del sitio, y solo en el navegador.",
                 Modifier.padding(start = MARGEN, end = MARGEN, top = 4.dp),
             )
         }
@@ -306,23 +351,62 @@ fun PantallaSitios(
             }
         }
 
-        item(key = "titulo") { Encabezado("Sitios bloqueados (${config.sitios.size})") }
-        if (bloqueado && config.sitios.isNotEmpty()) {
-            item(key = "aviso_bloqueo") {
+        item(key = "titulo_partes") { Encabezado("Partes de sitios y apps") }
+        item(key = "ayuda_partes") {
+            TextoAyuda(
+                "Bloquean solo esa parte, en su app (YouTube, Instagram o Facebook) y en el navegador: " +
+                    "el resto sigue disponible. Una dirección con ruta (reddit.com/r/popular) bloquea " +
+                    "solo esa parte del sitio, y solo en el navegador. Las dos necesitan el bloqueo de " +
+                    "apps (servicio de accesibilidad) activado.",
+                Modifier.padding(horizontal = MARGEN),
+            )
+        }
+        items(PARTES.keys.toList(), key = { "p:$it" }) { clave ->
+            val marcada = clave in listas.partes
+            // Durante un bloqueo se pueden agregar, no quitar.
+            val habilitada = !(marcada && enUso)
+            ListItem(
+                modifier = Modifier.toggleable(
+                    value = marcada,
+                    enabled = habilitada,
+                    role = Role.Switch,
+                    onValueChange = { if (it) agregarParte(clave) else quitarParte(clave) },
+                ),
+                headlineContent = { Text(PARTES.getValue(clave)) },
+                trailingContent = { Switch(checked = marcada, onCheckedChange = null, enabled = habilitada) },
+            )
+        }
+        if (enUso && listas.partes.isNotEmpty()) {
+            item(key = "aviso_bloqueo_partes") {
                 AvisoBloqueo(
-                    "No puedes quitar sitios durante un bloqueo.",
+                    NO_QUITAR_EN_USO,
                     Modifier.padding(horizontal = MARGEN, vertical = 4.dp),
                 )
             }
         }
-        if (config.sitios.isEmpty()) {
-            item(key = "vacio") { TextoVacio("Todavía no hay sitios en la lista.") }
+
+        item(key = "titulo") { Encabezado("Sitios bloqueados (${listas.sitios.size})") }
+        if (enUso && listas.sitios.isNotEmpty()) {
+            item(key = "aviso_bloqueo") {
+                AvisoBloqueo(
+                    NO_QUITAR_EN_USO,
+                    Modifier.padding(horizontal = MARGEN, vertical = 4.dp),
+                )
+            }
         }
-        items(config.sitios.distinct(), key = { "s:$it" }) { sitio ->
+        if (listas.sitios.isEmpty()) {
+            item(key = "vacio") { TextoVacio("Todavía no hay sitios en este perfil.") }
+        }
+        items(listas.sitios.distinct(), key = { "s:$it" }) { sitio ->
             ListItem(
                 headlineContent = { Text(sitio, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = if ('/' in sitio) {
+                    { Text("Solo esa parte, en el navegador") }
+                } else {
+                    null
+                },
                 trailingContent = {
-                    IconButton(onClick = { quitar(sitio) }, enabled = !bloqueado) {
+                    IconButton(onClick = { quitar(sitio) }, enabled = !enUso) {
                         Icon(Icons.Filled.Delete, contentDescription = "Quitar $sitio")
                     }
                 },
@@ -338,8 +422,12 @@ fun PantallaSitios(
             onConfirmar = {
                 pendiente = null
                 if (p.sitios.isNotEmpty()) guardar(p.sitios)
+                if (p.partes.isNotEmpty()) {
+                    Almacen.actualizar { c -> c.conListas(perfil) { it.copy(partes = it.partes + p.partes) } }
+                    avisar("Agregado: ${p.partes.joinToString(", ") { PARTES[it] ?: it }}.")
+                }
                 if (p.apps.isNotEmpty()) {
-                    bloquearApps(p.apps)
+                    bloquearApps(perfil, p.apps)
                     avisar("App bloqueada: ${p.rapido}.")
                 }
                 if (p.escrito) {

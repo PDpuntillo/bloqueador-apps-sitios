@@ -2,6 +2,7 @@ package com.bloqueador.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +50,7 @@ import com.bloqueador.android.dominio.DIAS
 import com.bloqueador.android.dominio.Horario
 import com.bloqueador.android.dominio.cuando
 import com.bloqueador.android.dominio.normalizarHora
+import com.bloqueador.android.dominio.sePuedeCambiarPerfilDeHorario
 import java.time.LocalDateTime
 
 /** Días marcados por defecto: bit i encendido = día i (0 = lunes). Lunes a viernes. */
@@ -77,17 +79,35 @@ private val GUARDAR_EN_CURSO = listSaver<HorarioEnCurso?, Any>(
         if (p == null) {
             emptyList()
         } else {
-            listOf(bitsDeDias(p.horario.dias), p.horario.inicio, p.horario.fin, p.titulo, p.texto)
+            listOf(bitsDeDias(p.horario.dias), p.horario.inicio, p.horario.fin, p.titulo, p.texto, p.horario.perfil)
         }
     },
     restore = { l ->
         HorarioEnCurso(
-            Horario(diasDeBits(l[0] as Int), l[1] as String, l[2] as String),
+            Horario(diasDeBits(l[0] as Int), l[1] as String, l[2] as String, l[5] as String),
             titulo = l[3] as String,
             texto = l[4] as String,
         )
     },
 )
+
+/**
+ * Pasa el horario [h] al perfil [perfil] si se puede (ver [sePuedeCambiarPerfilDeHorario]): un
+ * horario que no está en curso, siempre; uno en curso, solo a un perfil con todo lo del actual.
+ * Se comprueba con la configuración guardada. Devuelve false si no se pudo.
+ */
+private fun cambiarPerfil(h: Horario, perfil: String): Boolean {
+    var hecho = false
+    Almacen.actualizar { c ->
+        if (h !in c.horarios || !sePuedeCambiarPerfilDeHorario(c, h, perfil)) {
+            c
+        } else {
+            hecho = true
+            c.copy(horarios = c.horarios.map { if (it == h) it.copy(perfil = perfil) else it }.distinct().sortedWith(ORDEN_HORARIOS))
+        }
+    }
+    return hecho
+}
 
 private fun dosDigitos(n: Int): String = n.toString().padStart(2, '0')
 
@@ -124,8 +144,21 @@ fun PantallaHorarios(
     var fin by rememberSaveable { mutableStateOf("17:00") }
     var eligiendo by rememberSaveable { mutableStateOf<CampoHora?>(null) }
     var enCurso by rememberSaveable(stateSaver = GUARDAR_EN_CURSO) { mutableStateOf<HorarioEnCurso?>(null) }
+    var perfilElegido by rememberSaveable { mutableStateOf<String?>(null) }
+    // Por defecto, el primer perfil (si el elegido se borró o renombró, también).
+    val perfil = config.perfil(perfilElegido).nombre
     // Solo con configuraciones de versiones anteriores: quitarSiLibre deja quitar horarios.
     val sinPausa = remember(config.horarios) { config.horariosSinPausa() }
+    val variosPerfiles = config.perfiles.size > 1
+
+    fun elegirPerfil(h: Horario, nuevo: String) {
+        if (nuevo == h.perfil) return
+        if (cambiarPerfil(h, nuevo)) {
+            avisar("El horario ahora bloquea «$nuevo».")
+        } else {
+            avisar("Este horario está en curso: solo puedes pasarlo a un perfil que tenga todo lo del actual.")
+        }
+    }
 
     fun agregarHorario() {
         val elegidos = diasDeBits(dias)
@@ -139,7 +172,7 @@ fun PantallaHorarios(
             avisar("Elige la hora de inicio y la de fin.")
             return
         }
-        val nuevo = Horario(elegidos, ini, f)
+        val nuevo = Horario(elegidos, ini, f, perfil)
         val actual = Almacen.config
         if (nuevo in actual.horarios) {
             avisar("Ese horario ya existe.")
@@ -226,6 +259,10 @@ fun PantallaHorarios(
                     "Si la hora final es menor que la inicial, termina al día siguiente (ej. 22:00 → 07:00). " +
                         "Si las dos horas son iguales, dura 24 horas."
                 )
+                if (variosPerfiles) {
+                    Text("Bloquea el perfil", style = MaterialTheme.typography.bodyMedium)
+                    ChipsPerfil(config.perfiles, perfil, onElegir = { perfilElegido = it })
+                }
                 Button(onClick = { agregarHorario() }, modifier = Modifier.fillMaxWidth()) {
                     Icon(
                         Icons.Filled.Add,
@@ -262,12 +299,19 @@ fun PantallaHorarios(
             val termina = h.finActual(ahora)
             ListItem(
                 headlineContent = { Text(h.describir()) },
-                supportingContent = if (termina == null) null else {
+                supportingContent = if (termina == null && !variosPerfiles) null else {
                     {
-                        Text(
-                            "En curso · termina ${cuando(termina, ahora)}",
-                            color = coloresEstado(rojo = true).texto,
-                        )
+                        Column {
+                            if (termina != null) {
+                                Text(
+                                    "En curso · termina ${cuando(termina, ahora)}",
+                                    color = coloresEstado(rojo = true).texto,
+                                )
+                            }
+                            if (variosPerfiles) {
+                                MenuPerfil(config, h.perfil, onElegir = { elegirPerfil(h, it) })
+                            }
+                        }
                     }
                 },
                 leadingContent = { Icon(Icons.Filled.DateRange, contentDescription = null) },

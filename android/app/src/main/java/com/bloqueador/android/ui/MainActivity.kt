@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -103,6 +105,10 @@ private enum class Destino(val etiqueta: String, val titulo: String, val icono: 
 fun AppBloqueador(visible: Boolean, reanudaciones: Int) {
     val context = LocalContext.current
     var destino by rememberSaveable { mutableStateOf(Destino.INICIO) }
+    // El historial se abre desde Inicio, encima de esa pestaña (no tiene pestaña propia).
+    var verHistorial by rememberSaveable { mutableStateOf(false) }
+    // El perfil cuyas listas se ven en Apps y en Sitios (el mismo en las dos pestañas).
+    var perfilListas by rememberSaveable { mutableStateOf<String?>(null) }
     // Guarda lo de cada pestaña (formularios, búsqueda, scroll) al pasar a otra y al rotar.
     val estadoPestanas = rememberSaveableStateHolder()
     var config by remember { mutableStateOf(Almacen.config) }
@@ -146,6 +152,8 @@ fun AppBloqueador(visible: Boolean, reanudaciones: Int) {
         while (true) {
             ahora = LocalDateTime.now()
             servicios = leerServicios(context)
+            // Por si el servicio de accesibilidad no corre: el Pomodoro que terminó queda en null.
+            Almacen.limpiarVencidos()
             val guardada = Almacen.config
             if (guardada !== config) {
                 config = guardada
@@ -156,18 +164,36 @@ fun AppBloqueador(visible: Boolean, reanudaciones: Int) {
     }
 
     val estado = config.estado(ahora)
+    // Si el perfil elegido se borró o se renombró desde otro lado, el primero.
+    val perfil = config.perfil(perfilListas).nombre
 
-    // "Atrás" en otra pestaña vuelve a Inicio antes de salir.
-    BackHandler(enabled = destino != Destino.INICIO) { destino = Destino.INICIO }
+    // "Atrás" cierra el historial y, en otra pestaña, vuelve a Inicio antes de salir.
+    BackHandler(enabled = destino != Destino.INICIO || verHistorial) {
+        if (verHistorial) verHistorial = false else destino = Destino.INICIO
+    }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(destino.titulo) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(if (verHistorial) "Historial" else destino.titulo) },
+                navigationIcon = {
+                    if (verHistorial) {
+                        IconButton(onClick = { verHistorial = false }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                        }
+                    }
+                },
+            )
+        },
         bottomBar = {
             NavigationBar {
                 Destino.entries.forEach { d ->
                     NavigationBarItem(
                         selected = d == destino,
-                        onClick = { destino = d },
+                        onClick = {
+                            verHistorial = false
+                            destino = d
+                        },
                         icon = { Icon(d.icono, contentDescription = null) },
                         // En una línea: con letra grande se corta con "…" en vez de partir la palabra.
                         label = {
@@ -188,32 +214,44 @@ fun AppBloqueador(visible: Boolean, reanudaciones: Int) {
             .padding(relleno)
             .consumeWindowInsets(relleno)
             .imePadding()
-        estadoPestanas.SaveableStateProvider(destino.name) {
-            when (destino) {
-                Destino.INICIO -> PantallaInicio(
+        estadoPestanas.SaveableStateProvider(if (verHistorial) "HISTORIAL" else destino.name) {
+            when {
+                verHistorial -> PantallaHistorial(
+                    config = config,
+                    ahora = ahora,
+                    catalogo = catalogo,
+                    reanudaciones = reanudaciones,
+                    modifier = contenido,
+                )
+                destino == Destino.INICIO -> PantallaInicio(
                     config = config,
                     estado = estado,
                     ahora = ahora,
                     servicios = servicios,
                     avisar = avisar,
                     refrescarServicios = { servicios = leerServicios(context) },
+                    alVerHistorial = { verHistorial = true },
                     modifier = contenido,
                 )
-                Destino.APPS -> PantallaApps(
+                destino == Destino.APPS -> PantallaApps(
                     config = config,
-                    bloqueado = estado.activo,
+                    enUso = perfil in estado.perfiles,
+                    perfil = perfil,
+                    alElegirPerfil = { perfilListas = it },
                     catalogo = catalogo,
                     reanudaciones = reanudaciones,
                     avisar = avisar,
                     modifier = contenido,
                 )
-                Destino.SITIOS -> PantallaSitios(
+                destino == Destino.SITIOS -> PantallaSitios(
                     config = config,
-                    bloqueado = estado.activo,
+                    enUso = perfil in estado.perfiles,
+                    perfil = perfil,
+                    alElegirPerfil = { perfilListas = it },
                     avisar = avisar,
                     modifier = contenido,
                 )
-                Destino.LIMITES -> PantallaLimites(
+                destino == Destino.LIMITES -> PantallaLimites(
                     config = config,
                     bloqueado = estado.activo,
                     ahora = ahora,
@@ -223,7 +261,7 @@ fun AppBloqueador(visible: Boolean, reanudaciones: Int) {
                     avisar = avisar,
                     modifier = contenido,
                 )
-                Destino.HORARIOS -> PantallaHorarios(
+                destino == Destino.HORARIOS -> PantallaHorarios(
                     config = config,
                     // Si los horarios cubren toda la semana (configuración vieja), el bloqueo no
                     // terminaría nunca: se deja quitar horarios (quitarSiLibre lo permite).
@@ -232,7 +270,7 @@ fun AppBloqueador(visible: Boolean, reanudaciones: Int) {
                     avisar = avisar,
                     modifier = contenido,
                 )
-                Destino.AJUSTES -> PantallaAjustes(
+                else -> PantallaAjustes(
                     config = config,
                     bloqueado = estado.activo,
                     servicios = servicios,

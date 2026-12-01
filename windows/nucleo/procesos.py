@@ -155,6 +155,7 @@ class Ventana:
     hwnd: int
     programa: str   # "chrome.exe", en minúsculas
     titulo: str
+    direccion: str | None = None   # en un navegador, lo que muestra su barra de direcciones (si se pudo leer)
 
 
 def ventana_activa() -> Ventana | None:

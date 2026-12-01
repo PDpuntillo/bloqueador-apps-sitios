@@ -1,5 +1,6 @@
 package com.bloqueador.android.dominio
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -136,7 +137,7 @@ class ModeloTest {
     @Test
     fun sinNadaNoHayBloqueo() {
         assertEquals(Estado.LIBRE, Config().estado(LUNES))
-        val e = Config(sitios = listOf("youtube.com"), sesionFin = aInstante(LUNES.minusMinutes(1))).estado(LUNES)
+        val e = configCon(sitios = listOf("youtube.com"), sesionFin = aInstante(LUNES.minusMinutes(1))).estado(LUNES)
         assertFalse(e.activo)
         assertNull(e.hasta)
         assertEquals("", e.motivo)
@@ -199,7 +200,7 @@ class ModeloTest {
 
     @Test
     fun jsonIdaYVuelta() {
-        val cfg = Config(
+        val cfg = configCon(
             sitios = listOf("reddit.com", "youtube.com"),
             apps = listOf("com.discord", "com.instagram.android"),
             horarios = listOf(
@@ -213,8 +214,45 @@ class ModeloTest {
     }
 
     @Test
+    fun jsonIdaYVueltaConPartesYRutas() {
+        val cfg = configCon(
+            sitios = listOf("reddit.com/r/popular", "youtube.com"),
+            partes = listOf("instagram_reels", "youtube_shorts"),
+        )
+        val leida = Config.desdeJson(cfg.aJson())
+        assertEquals(cfg, leida)
+        // "partes" va en el perfil, junto a "sitios" y "apps", con las claves sin prefijo.
+        val perfil = JSONObject(cfg.aJson()).getJSONArray("perfiles").getJSONObject(0)
+        assertEquals("instagram_reels", perfil.getJSONArray("partes").getString(0))
+        assertEquals("reddit.com/r/popular", perfil.getJSONArray("sitios").getString(0))
+    }
+
+    @Test
+    fun partesDeUnaConfigViejaODanada() {
+        assertEquals(emptyList<String>(), Config.desdeJson("""{"sitios": ["x.com"], "apps": []}""").listasDe(null).partes)
+        val cfg = Config.desdeJson("""{"partes": ["youtube_shorts", "tiktok", " Facebook_Reels ", "youtube_shorts", 3]}""")
+        assertEquals(listOf("facebook_reels", "youtube_shorts"), cfg.listasDe(null).partes)
+    }
+
+    @Test
+    fun laVpnSoloRecibeSitiosSinRuta() {
+        val cfg = configCon(sitios = listOf("reddit.com/r/popular", "x.com", "youtube.com"), partes = listOf("youtube_shorts"))
+        assertEquals(listOf("x.com", "youtube.com"), cfg.todasLasListas.sitiosEnteros)
+        assertTrue(cfg.todasLasListas.usaAccesibilidad)
+        assertFalse(configCon(sitios = listOf("x.com")).todasLasListas.usaAccesibilidad)
+        assertTrue(configCon(partes = listOf("youtube_shorts")).todasLasListas.usaAccesibilidad)
+        assertFalse(configCon(partes = listOf("youtube_shorts")).todasLasListas.vacias)
+        // Lo medido incluye las rutas y las partes.
+        assertEquals(
+            setOf("sitio:reddit.com/r/popular", "sitio:x.com", "sitio:youtube.com", "parte:youtube_shorts"),
+            cfg.medidos.map { it.clave }.toSet(),
+        )
+        assertEquals(setOf("youtube_shorts"), cfg.partesMedidas)
+    }
+
+    @Test
     fun jsonIdaYVueltaSinSesion() {
-        val cfg = Config(sitios = listOf("youtube.com"), apps = listOf("com.zhiliaoapp.musically"))
+        val cfg = configCon(sitios = listOf("youtube.com"), apps = listOf("com.zhiliaoapp.musically"))
         val leida = Config.desdeJson(cfg.aJson())
         assertEquals(cfg, leida)
         assertNull(leida.sesionFin)
@@ -248,8 +286,8 @@ class ModeloTest {
             }
         """.trimIndent()
         val cfg = Config.desdeJson(texto)
-        assertEquals(listOf("reddit.com", "youtube.com"), cfg.sitios)   // ordenados y sin repetir
-        assertEquals(listOf("com.a", "com.b"), cfg.apps)
+        assertEquals(listOf("reddit.com", "youtube.com"), cfg.listasDe(PERFIL_PRINCIPAL).sitios)   // ordenados y sin repetir
+        assertEquals(listOf("com.a", "com.b"), cfg.listasDe(PERFIL_PRINCIPAL).apps)
         assertEquals(listOf(Horario(setOf(0, 1), "09:00", "17:00")), cfg.horarios)
         assertNull(cfg.sesionFin)
         assertTrue(cfg.modoEstricto)

@@ -53,6 +53,31 @@ val SITIOS_RAPIDOS: List<SitioRapido> = listOf(
     ),
 )
 
+/**
+ * El servicio de "Agregar rápido" al que pertenece [objetivo]: una de sus apps, o un sitio entero
+ * que es uno de sus dominios o un subdominio de alguno (m.instagram.com es de Instagram). Null si
+ * no es de ninguno, si es una parte o si es un sitio con ruta.
+ */
+fun servicioDe(objetivo: Objetivo, servicios: List<SitioRapido> = SITIOS_RAPIDOS): SitioRapido? = when {
+    objetivo.tipo == TipoObjetivo.APP -> servicios.firstOrNull { objetivo.nombre in it.apps }
+    objetivo.sitioEntero -> servicios.firstOrNull { s -> s.dominios.any { objetivo.nombre == it || objetivo.nombre.endsWith(".$it") } }
+    else -> null
+}
+
+/**
+ * De [candidatos], los que son del mismo servicio que [objetivo] ([servicioDe]), sin él mismo. Ej.:
+ * con app:com.instagram.android, sitio:instagram.com y sitio:cdninstagram.com (pausar la app sin
+ * sus sitios la deja sin cargar nada). Vacío si [objetivo] no es de ningún servicio.
+ */
+fun objetivosDelMismoServicio(
+    objetivo: Objetivo,
+    candidatos: Collection<Objetivo>,
+    servicios: List<SitioRapido> = SITIOS_RAPIDOS,
+): List<Objetivo> {
+    val servicio = servicioDe(objetivo, servicios) ?: return emptyList()
+    return candidatos.filter { it != objetivo && servicioDe(it, servicios) == servicio }.distinct()
+}
+
 object Dominios {
     private const val ETIQUETA = "(?!-)[a-z0-9-]{1,63}(?<!-)"
     private val DOMINIO = Regex("^$ETIQUETA(\\.$ETIQUETA)+$")

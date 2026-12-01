@@ -103,12 +103,28 @@ internal fun hastaQueTermine(estado: Estado, ahora: LocalDateTime): String {
     }
 }
 
-/** Agrega paquetes a la lista de apps bloqueadas (ordenada y sin duplicados). */
-internal fun bloquearApps(paquetes: Collection<String>) {
+/** Agrega paquetes a la lista de apps del perfil [perfil] (ordenada y sin duplicados). */
+internal fun bloquearApps(perfil: String, paquetes: Collection<String>) {
     Almacen.actualizar { c ->
-        if (c.apps.containsAll(paquetes)) c else c.copy(apps = unirOrdenado(c.apps, paquetes))
+        if (c.listasDe(perfil).apps.containsAll(paquetes)) c else c.conListas(perfil) { it.copy(apps = it.apps + paquetes) }
     }
 }
+
+/**
+ * El estado de lo que bloquea el perfil [perfil] (con la configuración guardada), si está en uso;
+ * null si no. Con eso se confirma antes de agregarle algo, que ya no se podrá quitar.
+ */
+internal fun bloqueoDelPerfil(perfil: String): Estado? =
+    Almacen.config.soloPerfil(perfil).estado().takeIf { it.activo }
+
+/**
+ * Lo que pasa al agregar algo al perfil [perfil], en uso con el bloqueo [estado] (ver
+ * [bloqueoDelPerfil]): "X se bloqueará de inmediato y no podrás quitarlo hasta que termine (...)".
+ * [que] es lo agregado ("Instagram"); [pronombre], "lo", "la" o "los".
+ */
+internal fun textoAgregarEnBloqueo(estado: Estado, que: String, pronombre: String, plural: Boolean = false): String =
+    "Este perfil está en uso: $que se bloquear${if (plural) "án" else "á"} de inmediato y no podrás " +
+        "quitar$pronombre ${hastaQueTermine(estado, LocalDateTime.now())}."
 
 /** Una app con ícono en el menú (o un paquete bloqueado que ya no está instalado). */
 @Immutable
@@ -300,7 +316,9 @@ private val GUARDAR_PENDIENTE = listSaver<AppPendiente?, String>(
 @Composable
 fun PantallaApps(
     config: Config,
-    bloqueado: Boolean,
+    enUso: Boolean,
+    perfil: String,
+    alElegirPerfil: (String) -> Unit,
     catalogo: CatalogoApps,
     reanudaciones: Int,
     avisar: (String) -> Unit,
@@ -328,39 +346,43 @@ fun PantallaApps(
 
     val lista = catalogo.lista
     val filtro = remember(busqueda) { claveBusqueda(busqueda.trim()) }
-    val bloqueadas = remember(config.apps, lista, filtro) {
+    val apps = config.listasDe(perfil).apps
+    val bloqueadas = remember(apps, lista, filtro) {
         val orden = Collator.getInstance()
-        config.apps.distinct()
+        apps.distinct()
             .map { p -> lista?.todas?.get(p) ?: AppInstalada(p, p, null, instalada = lista == null) }
             .filter { filtro.isEmpty() || filtro in it.clave }
             .sortedWith(Comparator { a, b -> orden.compare(a.nombre, b.nombre) })
     }
-    val otras = remember(config.apps, lista, filtro) {
-        val marcadas = config.apps.toHashSet()
+    val otras = remember(apps, lista, filtro) {
+        val marcadas = apps.toHashSet()
         lista?.elegibles.orEmpty().filter { it.paquete !in marcadas && (filtro.isEmpty() || filtro in it.clave) }
     }
 
     fun agregar(app: AppInstalada) {
-        val estado = Almacen.config.estado()
-        if (estado.activo) {
-            pendiente = AppPendiente(
-                app.paquete,
-                app.nombre,
-                "Hay un bloqueo activo: ${app.nombre} se bloqueará de inmediato y no podrás " +
-                    "quitarla ${hastaQueTermine(estado, LocalDateTime.now())}.",
-            )
+        val estado = bloqueoDelPerfil(perfil)
+        if (estado != null) {
+            pendiente = AppPendiente(app.paquete, app.nombre, textoAgregarEnBloqueo(estado, app.nombre, "la"))
         } else {
-            bloquearApps(listOf(app.paquete))
+            bloquearApps(perfil, listOf(app.paquete))
         }
     }
 
     fun quitar(app: AppInstalada) {
-        if (!quitarSiLibre { c -> c.copy(apps = c.apps - app.paquete) }) {
-            avisar("No puedes quitar apps durante un bloqueo.")
+        if (!quitarDePerfil(perfil) { c -> c.conListas(perfil) { it.copy(apps = it.apps - app.paquete) } }) {
+            avisar(NO_QUITAR_EN_USO)
         }
     }
 
     Column(modifier) {
+        BarraPerfiles(
+            config = config,
+            elegido = perfil,
+            enUso = enUso,
+            onElegir = alElegirPerfil,
+            avisar = avisar,
+            modifier = Modifier.padding(start = MARGEN, end = MARGEN, top = 4.dp),
+        )
         OutlinedTextField(
             value = busqueda,
             onValueChange = { busqueda = it },
@@ -388,11 +410,11 @@ fun PantallaApps(
                 .weight(1f),
             contentPadding = PaddingValues(bottom = MARGEN),
         ) {
-            item(key = "titulo_bloqueadas") { Encabezado("Bloqueadas (${config.apps.size})") }
-            if (bloqueado && config.apps.isNotEmpty()) {
+            item(key = "titulo_bloqueadas") { Encabezado("Bloqueadas (${apps.size})") }
+            if (enUso && apps.isNotEmpty()) {
                 item(key = "aviso_bloqueo") {
                     AvisoBloqueo(
-                        "No puedes quitar apps durante un bloqueo.",
+                        NO_QUITAR_EN_USO,
                         Modifier.padding(horizontal = MARGEN, vertical = 4.dp),
                     )
                 }
@@ -400,8 +422,8 @@ fun PantallaApps(
             if (bloqueadas.isEmpty()) {
                 item(key = "vacio_bloqueadas") {
                     TextoVacio(
-                        if (config.apps.isEmpty()) {
-                            "Todavía no hay apps bloqueadas. Activa el interruptor de las que quieras bloquear."
+                        if (apps.isEmpty()) {
+                            "Todavía no hay apps en este perfil. Activa el interruptor de las que quieras bloquear."
                         } else {
                             "Ninguna app bloqueada coincide con la búsqueda."
                         }
@@ -409,7 +431,7 @@ fun PantallaApps(
                 }
             }
             items(bloqueadas, key = { "b:" + it.paquete }) { app ->
-                FilaApp(app, marcada = true, habilitada = !bloqueado, onCambiar = { quitar(app) })
+                FilaApp(app, marcada = true, habilitada = !enUso, onCambiar = { quitar(app) })
             }
 
             item(key = "titulo_otras") {
@@ -477,7 +499,7 @@ fun PantallaApps(
             textoConfirmar = "Bloquear",
             onConfirmar = {
                 pendiente = null
-                bloquearApps(listOf(p.paquete))
+                bloquearApps(perfil, listOf(p.paquete))
             },
             onCancelar = { pendiente = null },
         )

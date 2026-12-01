@@ -1,4 +1,6 @@
-"""Cuenta regresiva flotante: cuánto le queda hoy a la app o al sitio con límite que está a la vista.
+"""Cuenta regresiva flotante: cuánto le queda hoy a la app, al sitio o al grupo con límite que
+está a la vista (o cuántas aperturas lleva, si su límite es solo de aperturas), a la fase del
+Pomodoro ("Enfoque 12:34", "Descanso 3:21") y a cada pausa consciente ("discord   Pausa 4:12").
 
 Es una ventanita siempre encima, en una esquina de la pantalla donde está la ventana activa.
 No recibe el foco ni los clics: pasan a lo que está debajo.
@@ -11,9 +13,13 @@ import re
 import tkinter as tk
 import tkinter.font as tkfont
 from ctypes import wintypes
+from dataclasses import dataclass
+from datetime import datetime
 
-from .config import AjustesCuenta, Limite
+from .config import AjustesCuenta, FasePomodoro, Limite, app_de, nombre_objetivo
 from .uso import AVISO_ANTES_S, Uso
+
+AVISO_PAUSA_S = 60   # una pausa se pone roja en su último minuto
 
 NOMBRES_TAMANO = {"chico": "Chico", "mediano": "Mediano", "grande": "Grande"}
 NOMBRES_POSICION = {
@@ -38,21 +44,80 @@ def texto_restante(segundos: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+@dataclass(frozen=True)
+class Aperturas:
+    """Lo que se muestra de un límite que solo tiene tope de aperturas: '3/10 aperturas'."""
+    usadas: int
+    tope: int
+
+    def __str__(self) -> str:
+        return f"{self.usadas}/{self.tope} {'apertura' if self.tope == 1 else 'aperturas'}"
+
+
+@dataclass(frozen=True)
+class Temporizador:
+    """Lo que se muestra del Pomodoro o de una pausa: 'Enfoque 12:34', 'Pausa 4:12'. No se pone
+    rojo como un límite; una pausa, solo en su último minuto (`aviso_s`)."""
+    etiqueta: str
+    segundos: float
+    aviso_s: float = 0.0
+
+    def __str__(self) -> str:
+        return f"{self.etiqueta} {texto_restante(self.segundos)}"
+
+
+Linea = tuple[str, "float | Aperturas | Temporizador"]   # (nombre, lo que le queda); nombre "" = sin nombre
+
+
 def nombre_cuenta(limite: Limite) -> str:
-    """'instagram.com' o 'discord' (el programa, sin el .exe)."""
-    if limite.tipo == "app" and limite.nombre.endswith(".exe"):
-        return limite.nombre[:-4]
+    """'instagram.com', 'discord' (el programa, sin el .exe) o el nombre del grupo."""
+    if not limite.compartido:
+        return nombre_corto(limite.clave)
     return limite.nombre
 
 
-def lineas_cuenta(limites: list[Limite], uso: Uso) -> list[tuple[str, float]]:
-    """(nombre, segundos que le quedan hoy) de cada límite, el más urgente primero."""
-    return sorted(((nombre_cuenta(l), uso.restantes(l)) for l in limites), key=lambda x: x[1])
+def nombre_corto(clave: str) -> str:
+    """El nombre de un objetivo para la cuenta: 'instagram.com', 'discord', 'YouTube Shorts'."""
+    nombre = nombre_objetivo(clave)
+    return nombre[:-4] if app_de(clave) and nombre.endswith(".exe") else nombre
 
 
-def texto_cuenta(lineas: list[tuple[str, float]]) -> str:
-    """'instagram.com   12:34', una línea por límite."""
-    return "\n".join(f"{nombre}   {texto_restante(s)}" for nombre, s in lineas)
+def lineas_temporizadores(fase: FasePomodoro | None, pausas: dict[str, datetime], ahora: datetime) -> list[Linea]:
+    """La fase del Pomodoro ('Enfoque 12:34') y cada pausa en curso ('discord   Pausa 4:12'),
+    la que termina antes primero."""
+    lineas: list[Linea] = []
+    if fase is not None:
+        lineas.append(("", Temporizador(fase.nombre, (fase.fin - ahora).total_seconds())))
+    for clave, fin in sorted(pausas.items(), key=lambda kv: kv[1]):
+        restante = (fin - ahora).total_seconds()
+        if restante > 0:
+            lineas.append((nombre_corto(clave), Temporizador("Pausa", restante, AVISO_PAUSA_S)))
+    return lineas
+
+
+def lineas_cuenta(limites: list[Limite], uso: Uso) -> list[Linea]:
+    """(nombre, lo que le queda hoy) de cada límite, el más urgente primero: los que tienen tope de
+    tiempo muestran los segundos que quedan; los que solo tienen aperturas, cuántas van."""
+    tiempos, aperturas = [], []
+    for l in limites:
+        restantes = uso.restantes(l)
+        tope = l.aperturas_del_dia(uso.dia())
+        if restantes is not None:
+            tiempos.append((nombre_cuenta(l), restantes))
+        elif tope is not None:
+            aperturas.append((nombre_cuenta(l), Aperturas(uso.abiertas(l), tope)))
+    return (sorted(tiempos, key=lambda x: x[1])
+            + sorted(aperturas, key=lambda x: x[1].usadas - x[1].tope, reverse=True))
+
+
+def texto_valor(valor: float | Aperturas | Temporizador) -> str:
+    return str(valor) if isinstance(valor, (Aperturas, Temporizador)) else texto_restante(valor)
+
+
+def texto_cuenta(lineas: list[Linea]) -> str:
+    """'instagram.com   12:34', 'Redes   3/10 aperturas' o 'Enfoque 12:34', una por línea."""
+    return "\n".join(f"{nombre}   {texto_valor(valor)}" if nombre else texto_valor(valor)
+                     for nombre, valor in lineas)
 
 
 def con_cifra(texto: str, cifra: str) -> str:
@@ -60,9 +125,16 @@ def con_cifra(texto: str, cifra: str) -> str:
     return re.sub(r"\d", cifra, texto)
 
 
-def en_aviso(lineas: list[tuple[str, float]]) -> bool:
-    """True si a alguno le quedan 5 minutos o menos (la cuenta se pone roja)."""
-    return any(s <= AVISO_ANTES_S for _, s in lineas)
+def en_aviso(lineas: list[Linea]) -> bool:
+    """True si a algún límite le quedan 5 minutos o menos, o está en su última apertura, o a una
+    pausa le queda un minuto (la cuenta se pone roja)."""
+    def aviso(v) -> bool:
+        if isinstance(v, Aperturas):
+            return v.usadas >= v.tope
+        if isinstance(v, Temporizador):
+            return v.aviso_s > 0 and v.segundos <= v.aviso_s
+        return v <= AVISO_ANTES_S
+    return any(aviso(v) for _, v in lineas)
 
 
 def posicion_en_area(area: tuple[int, int, int, int], ancho: int, alto: int, posicion: str,
@@ -162,7 +234,7 @@ class CuentaFlotante:
     def _px(self, n: float) -> int:
         return int(round(n * self.escala))
 
-    def mostrar(self, lineas: list[tuple[str, float]], ajustes: AjustesCuenta, cerca_de: int | None) -> None:
+    def mostrar(self, lineas: list[Linea], ajustes: AjustesCuenta, cerca_de: int | None) -> None:
         """Muestra `lineas` en la esquina elegida de la pantalla donde está la ventana `cerca_de`."""
         fondo = FONDO_AVISO if en_aviso(lineas) else FONDO
         puntos = PUNTOS.get(ajustes.tamano, PUNTOS["mediano"])

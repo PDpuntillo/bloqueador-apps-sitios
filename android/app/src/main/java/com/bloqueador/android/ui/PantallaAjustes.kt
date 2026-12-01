@@ -36,7 +36,15 @@ import androidx.compose.ui.unit.dp
 import com.bloqueador.android.bloqueo.AdminDispositivo
 import com.bloqueador.android.bloqueo.Servicios
 import com.bloqueador.android.datos.Almacen
+import com.bloqueador.android.datos.AlmacenUso
+import com.bloqueador.android.dominio.AjustesPausa
 import com.bloqueador.android.dominio.Config
+import com.bloqueador.android.dominio.ESPERA_PAUSA_S
+import com.bloqueador.android.dominio.FRASE_PAUSA
+import com.bloqueador.android.dominio.RANGO_MINUTOS_PAUSA
+import com.bloqueador.android.dominio.RANGO_PAUSAS_POR_DIA
+import com.bloqueador.android.dominio.chocasteHoy
+import com.bloqueador.android.dominio.sePuedeCambiarPausa
 import java.time.LocalDateTime
 
 @Composable
@@ -183,6 +191,8 @@ fun PantallaAjustes(
             }
         }
 
+        TarjetaPausa(config, bloqueado, avisar)
+
         TarjetaProteccion(
             activa = servicios.proteccionDesinstalacion,
             bloqueado = bloqueado,
@@ -228,13 +238,25 @@ fun PantallaAjustes(
                     "servidores del Bloqueador."
             )
             Punto(
-                "Durante un bloqueo puedes agregar sitios, apps y horarios, o extender la sesión, " +
-                    "pero no quitar nada ni detener el bloqueo."
+                "Las partes (YouTube Shorts, Instagram Reels, Facebook Reels) y las direcciones con " +
+                    "ruta (reddit.com/r/popular) las tapa el servicio de accesibilidad cuando se ven: " +
+                    "en el navegador, con la pantalla de bloqueo; en la app, volviendo atrás. Para " +
+                    "reconocer las partes en sus apps, busca las vistas que solo muestran esas partes, " +
+                    "sin leer su contenido."
             )
             Punto(
-                "Los límites diarios cuentan el tiempo que cada app o sitio está en pantalla. Para " +
-                    "los sitios, el servicio lee la barra de direcciones del navegador (no guarda las " +
-                    "direcciones). Al acabarse el tiempo, se tapa hasta las 00:00."
+                "Durante un bloqueo puedes agregar sitios, apps, horarios y perfiles, o extender la " +
+                    "sesión, pero no quitar nada (de ningún perfil) ni detener el bloqueo."
+            )
+            Punto(
+                "Cada horario, la sesión y el Pomodoro bloquean las listas de su perfil. Si hay varios " +
+                    "a la vez, se bloquea todo lo de sus perfiles. Los límites diarios valen siempre."
+            )
+            Punto(
+                "Se mide el tiempo en pantalla y las aperturas de lo que está en tus listas o en tus " +
+                    "límites diarios (nada más), y se guarda solo en este teléfono durante 8 semanas " +
+                    "para el historial. Para los sitios, el servicio lee la barra de direcciones del " +
+                    "navegador (no guarda las direcciones). Al acabarse un límite, se tapa hasta las 00:00."
             )
             Punto(
                 "Las pestañas que ya estaban abiertas pueden seguir funcionando un rato: ciérralas o " +
@@ -261,6 +283,11 @@ fun PantallaAjustes(
             Punto(
                 "Si tu navegador usa «DNS seguro» con un proveedor conocido, durante un bloqueo puede " +
                     "que no cargue ninguna página. Desactívalo o deja que use el DNS del teléfono."
+            )
+            Punto(
+                "Las partes y las direcciones con ruta solo se reconocen en los navegadores conocidos " +
+                    "que muestran la dirección completa, y las partes también en las apps oficiales de " +
+                    "YouTube, Instagram y Facebook (no en sus versiones Lite ni en pantalla dividida)."
             )
             Punto(
                 "Los sitios abiertos con el traductor de Google también se bloquean, pero no los que " +
@@ -314,6 +341,80 @@ fun PantallaAjustes(
             },
             onCancelar = { confirmarEstricto = null },
         )
+    }
+}
+
+/**
+ * La pausa consciente: activarla y cuántas por día y cuántos minutos. Endurecer (desactivarla,
+ * bajar los valores) se puede siempre; aflojar (activarla, subirlos), solo sin un bloqueo
+ * ([bloqueado]) y si hoy no chocaste con nada (ver [chocasteHoy]).
+ */
+@Composable
+private fun TarjetaPausa(config: Config, bloqueado: Boolean, avisar: (String) -> Unit) {
+    val p = config.pausa
+    val hoy = AlmacenUso.hoy()
+    val usadas = hoy.dia.pausas
+    // Lo más flojo posible: si eso se puede, cualquier aflojada se puede.
+    val puedeAflojar = sePuedeCambiarPausa(p, p.copy(activa = true, porDia = p.porDia + 1), bloqueado, hoy)
+    val motivo = if (bloqueado) {
+        "Durante un bloqueo no puedes activarla ni subirla."
+    } else {
+        "Hoy ya se acabó o bloqueó algún límite, o usaste una pausa: hasta mañana no puedes activarla ni subirla."
+    }
+
+    /** Guarda [nuevo] si se puede (se comprueba otra vez con lo guardado). */
+    fun cambiar(nuevo: AjustesPausa) {
+        var hecho = true
+        Almacen.actualizar { c ->
+            if (sePuedeCambiarPausa(c.pausa, nuevo, c.estado().activo, AlmacenUso.hoy())) {
+                c.copy(pausa = nuevo)
+            } else {
+                hecho = false
+                c
+            }
+        }
+        if (!hecho) avisar(motivo)
+    }
+
+    Tarjeta {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = p.activa,
+                    enabled = p.activa || puedeAflojar,
+                    role = Role.Switch,
+                    onValueChange = { cambiar(p.copy(activa = it)) },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Pausa consciente",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            Switch(checked = p.activa, onCheckedChange = null, enabled = p.activa || puedeAflojar)
+        }
+        Text(
+            "Lo que bloquea un horario o un límite diario se puede desbloquear un rato desde la " +
+                "pantalla de bloqueo: esperas $ESPERA_PAUSA_S segundos y escribes «$FRASE_PAUSA». No " +
+                "vale contra una sesión de concentración ni durante el enfoque del Pomodoro. El " +
+                "tiempo de la pausa cuenta para tus límites.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (p.activa) {
+            FilaNumero("Pausas por día", p.porDia, RANGO_PAUSAS_POR_DIA, masHabilitado = puedeAflojar) {
+                cambiar(p.copy(porDia = it))
+            }
+            FilaNumero("Minutos por pausa", p.minutos, RANGO_MINUTOS_PAUSA, unidad = "min", masHabilitado = puedeAflojar) {
+                cambiar(p.copy(minutos = it))
+            }
+            TextoAyuda("Hoy usaste ${minOf(usadas, p.porDia)} de ${p.porDia}.")
+        }
+        if (!puedeAflojar) AvisoBloqueo(motivo)
     }
 }
 

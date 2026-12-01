@@ -79,9 +79,12 @@ object Paquetes {
         clase != null && (clase in ACTIVIDADES_PERMITIDAS || clase.endsWith(".permission.ui.GrantPermissionsActivity"))
 
     /**
-     * Navegadores conocidos -> ids de la vista de su barra de direcciones. Con un límite diario
-     * en algún sitio, ServicioAccesibilidad lee esa barra (solo esa vista) para saber qué sitio
-     * está a la vista. En otros navegadores el tiempo de los sitios no se cuenta.
+     * Navegadores conocidos -> ids de la vista de su barra de direcciones. Con algún sitio o
+     * alguna parte en las listas o en un límite, ServicioAccesibilidad lee esa barra (solo esa
+     * vista) para saber qué página está a la vista ([Direccion.leer] acepta el texto con o sin
+     * "https://" y con o sin la ruta). En otros navegadores no se cuenta el tiempo de los sitios
+     * ni se tapan las direcciones con ruta ni las partes; si un navegador solo muestra el sitio
+     * ("youtube.com"), tampoco se reconocen las rutas ni las partes.
      */
     val BARRAS_DE_DIRECCION: Map<String, List<String>> = buildMap {
         val chromium = listOf("url_bar")

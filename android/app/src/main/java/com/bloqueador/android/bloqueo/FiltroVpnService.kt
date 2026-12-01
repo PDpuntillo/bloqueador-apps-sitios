@@ -55,7 +55,9 @@ import kotlin.random.Random
  * IPv4 e IPv6, sigue por la red real sin pasar por la VPN. Por cada consulta: si hay un bloqueo
  * activo y el dominio está en la lista (o es un subdominio de uno), o si es de un sitio cuyo
  * límite diario se agotó, se responde NXDOMAIN ("no existe"); si no, se reenvía al DNS real de
- * la red y se devuelve su respuesta.
+ * la red y se devuelve su respuesta. La lista es la unión de las listas de los perfiles activos
+ * (sin lo que tiene una pausa consciente en curso). Solo ve dominios: de ella usa los sitios sin
+ * ruta ([Listas.sitiosEnteros]); las direcciones con ruta y las partes las tapa ServicioAccesibilidad.
  *
  * Fuera de los bloqueos la VPN se puede evitar (allowBypass), así que funcionan las apps que se
  * atan a otra red, como las de cámaras o aparatos IoT. Durante un bloqueo, no.
@@ -74,8 +76,7 @@ class FiltroVpnService : VpnService() {
     private class Reglas(
         val calculadas: Long,          // SystemClock.elapsedRealtime()
         val activo: Boolean,
-        val fuente: List<String>,      // lista de la que salió [sitios], para reutilizar el Set
-        val sitios: Set<String>,
+        val sitios: Set<String>,       // sitios enteros de los perfiles activos, sin los pausados
         val agotados: Set<String>,     // sitios cuyo tiempo de hoy se acabó (bloqueados con o sin bloqueo)
     )
 
@@ -452,7 +453,7 @@ class FiltroVpnService : VpnService() {
         tunel = nuevo
         reglas = null
         ultimoActivo = activo
-        sitiosAplicados = config.sitios.toHashSet()
+        sitiosAplicados = sitiosBloqueados(config)
         agotadosAplicados = sitiosAgotados(config)
         sinRed = dePaso
         fallosRed.set(0)
@@ -558,9 +559,10 @@ class FiltroVpnService : VpnService() {
     }
 
     /**
-     * Cada [REVISION_S] segundos y tras cada cambio de configuración. Renueva el túnel si empezó
-     * o terminó un bloqueo, o si durante uno se agregaron sitios. En el túnel de paso, prueba la
-     * red y vuelve al túnel normal cuando responde (ver [volverDeSinRed]).
+     * Cada [REVISION_S] segundos y tras cada cambio de configuración (o de pausas y límites).
+     * Renueva el túnel si empezó o terminó un bloqueo, o si durante uno cambiaron los sitios
+     * bloqueados. En el túnel de paso, prueba la red y vuelve al túnel normal cuando responde (ver
+     * [volverDeSinRed]).
      */
     private fun revisar() {
         if (destruido) return
@@ -571,7 +573,7 @@ class FiltroVpnService : VpnService() {
             volverDeSinRed(activo)
             return
         }
-        val sitios = config.sitios.toHashSet()
+        val sitios = sitiosBloqueados(config)
         val agotados = sitiosAgotados(config)
         val renovado = synchronized(cerrojo) { aplicarRevision(activo, sitios, agotados) }
         if (renovado == false) Log.w(TAG, "No se pudo renovar el túnel")
@@ -582,10 +584,11 @@ class FiltroVpnService : VpnService() {
         // Si se acaba de pasar al túnel de paso, se encarga la próxima revisión (volverDeSinRed).
         if (destruido || tunel == null || sinRed) return null
         // Empieza o termina un bloqueo (cambia allowBypass y hace falta una red nueva), o durante
-        // uno aparecieron sitios que antes no estaban.
-        // También si se acabó el tiempo de un sitio: la red nueva empieza con la caché DNS vacía.
-        val renovar = activo != ultimoActivo || (activo && !sitiosAplicados.containsAll(sitios)) ||
-            !agotadosAplicados.containsAll(agotados)
+        // uno cambiaron los sitios bloqueados: aparecieron otros (empezó un horario con otro
+        // perfil, terminó una pausa) o dejaron de estarlo (empezó una pausa consciente).
+        // También si cambiaron los sitios sin tiempo de hoy (se acabó uno, o se pausó).
+        // La red nueva empieza con la caché DNS vacía.
+        val renovar = activo != ultimoActivo || (activo && sitiosAplicados != sitios) || agotadosAplicados != agotados
         if (!renovar) {
             sitiosAplicados = sitios
             agotadosAplicados = agotados
@@ -743,8 +746,7 @@ class FiltroVpnService : VpnService() {
         if (previas != null && ahora - previas.calculadas < VIGENCIA_REGLAS_MS) return previas
         val config = Almacen.config
         val activo = estaActivo(config)
-        val sitios = if (previas != null && previas.fuente === config.sitios) previas.sitios else config.sitios.toHashSet()
-        val nuevas = Reglas(ahora, activo, config.sitios, sitios, sitiosAgotados(config))
+        val nuevas = Reglas(ahora, activo, sitiosBloqueados(config), sitiosAgotados(config))
         reglas = nuevas
         // Si el bloqueo acaba de empezar o de terminar, renovar el túnel cuanto antes (ver revisar).
         if (activo != (previas?.activo ?: false)) programar(0L) { revisar() }
@@ -943,10 +945,35 @@ class FiltroVpnService : VpnService() {
         false
     }
 
+    /**
+     * Los sitios enteros que bloquean ahora las listas: las de los perfiles activos, sin los que
+     * tienen una pausa consciente en curso. Vacío sin un bloqueo. Si falla el cálculo durante un
+     * bloqueo, no se abre la puerta: se bloquean los sitios enteros de las listas de TODOS los
+     * perfiles (sin pausas) hasta la próxima revisión.
+     */
+    private fun sitiosBloqueados(config: Config): Set<String> = try {
+        AlmacenUso.bloqueadas(config).sitiosEnteros.toHashSet()
+    } catch (e: Exception) {
+        Log.w(TAG, "No se pudieron calcular los sitios bloqueados; se bloquean los de todos los perfiles", e)
+        if (estaActivo(config)) sitiosDeTodosLosPerfiles(config) else emptySet()
+    }
+
+    private fun sitiosDeTodosLosPerfiles(config: Config): Set<String> = try {
+        config.todasLasListas.sitiosEnteros.toHashSet()
+    } catch (e: Exception) {
+        Log.w(TAG, "No se pudieron leer las listas de los perfiles", e)
+        sitiosAplicados
+    }
+
+    /**
+     * Los sitios sin tiempo hoy (ver [AlmacenUso.sitiosAgotados]). Si falla el cálculo, siguen los
+     * últimos aplicados: no se suelta lo que ya estaba bloqueado.
+     */
     private fun sitiosAgotados(config: Config): Set<String> = try {
         AlmacenUso.sitiosAgotados(config)
     } catch (e: Exception) {
-        emptySet()
+        Log.w(TAG, "No se pudieron calcular los sitios sin tiempo; siguen los últimos aplicados", e)
+        agotadosAplicados
     }
 
     private fun programar(retrasoMs: Long, accion: () -> Unit) {

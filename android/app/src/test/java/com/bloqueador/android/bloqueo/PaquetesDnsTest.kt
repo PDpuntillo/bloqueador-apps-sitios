@@ -1,6 +1,7 @@
 package com.bloqueador.android.bloqueo
 
 import com.bloqueador.android.dominio.Dominios
+import com.bloqueador.android.dominio.configCon
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -409,6 +410,20 @@ class PaquetesDnsTest {
         assertTrue(PaquetesDns.bloquearConsulta("x.use-application-dns.net", false, emptySet()))
         assertFalse(PaquetesDns.bloquearConsulta("application-dns.net", false, emptySet()))
         assertFalse(PaquetesDns.bloquearConsulta("www.use-application-dns.network", true, emptySet()))
+    }
+
+    @Test
+    fun lasDireccionesConRutaNoLleganAlFiltro() {
+        // Lo que recibe la VPN (FiltroVpnService) son los sitios sin ruta: bloquear reddit.com/r/popular
+        // por DNS bloquearía reddit.com entero.
+        val config = configCon(sitios = listOf("reddit.com/r/popular", "youtube.com"), partes = listOf("youtube_shorts"))
+        val sitios = config.todasLasListas.sitiosEnteros.toHashSet()
+        assertEquals(setOf("youtube.com"), sitios)
+        assertFalse(PaquetesDns.bloquearConsulta("reddit.com", true, sitios))
+        assertFalse(PaquetesDns.bloquearConsulta("www.reddit.com", true, sitios))
+        assertTrue(PaquetesDns.bloquearConsulta("m.youtube.com", true, sitios))
+        // Una parte tampoco bloquea su dominio.
+        assertFalse(PaquetesDns.bloquearConsulta("youtube.com", true, configCon(partes = listOf("youtube_shorts")).todasLasListas.sitiosEnteros.toHashSet()))
     }
 
     @Test

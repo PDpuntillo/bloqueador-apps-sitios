@@ -4,6 +4,45 @@ Programa de **autocontrol** para bloquear aplicaciones y sitios web durante sesi
 concentración u horarios programados. Hay una versión para **Windows** y otra para **Android**.
 Cada dispositivo tiene sus propias listas (no se sincronizan).
 
+## Qué puede hacer
+
+Las dos versiones tienen las mismas funciones y las mismas reglas:
+
+- **Perfiles.** Cada perfil (por ejemplo *Trabajo*, *Noche*, *Fin de semana*) tiene sus listas de
+  apps, sitios y partes. Al empezar una sesión eliges qué perfil bloquear, y cada horario tiene el
+  suyo (por ejemplo, *Noche* de 23:00 a 07:00). Si hay varias cosas activas a la vez, se bloquea
+  todo lo de sus perfiles. Las listas de antes quedan en el perfil *Principal*.
+- **Sesiones de concentración y horarios**, como hasta ahora.
+- **Pomodoro.** Enfoques y descansos alternados (25 y 5 minutos por defecto, con un descanso largo
+  cada 4 enfoques). Durante el enfoque bloquea un perfil; en los descansos, nada. Solo se puede
+  detener en un descanso.
+- **Límites diarios.** Un tope por día de **minutos**, de **aperturas** (cuántas veces abres algo)
+  o de los dos, con un valor de lunes a viernes y otro para **sábado y domingo** si quieres.
+  - **0 minutos** = bloqueado todo el día (por ejemplo, Shorts 0 minutos entre semana).
+  - Un **límite compartido** suma varias cosas: *Redes*, 45 minutos para Instagram, X y TikTok
+    juntos, en la app y en el navegador.
+  - Una apertura cuenta cuando algo pasa a primer plano después de estar al menos 60 segundos
+    fuera. Con el tope alcanzado, la apertura en curso sigue; la siguiente se bloquea.
+- **Partes de sitios y apps.** Bloquear o limitar solo *YouTube Shorts*, *Instagram Reels* o
+  *Facebook Reels* sin bloquear el resto, o una dirección propia con ruta (`reddit.com/r/popular`).
+  Las direcciones con ruta solo se detectan en el navegador.
+- **Historial y rachas.** El tiempo y las aperturas de cada día, de las últimas 8 semanas, con un
+  gráfico de los últimos 7 días. La **racha** son los días seguidos sin agotar ningún límite (los de
+  0 minutos no la cortan). Solo se mide lo que está en tus listas o tus límites: ni otras apps ni
+  las páginas que visitas.
+- **Pausa consciente.** Si algo está bloqueado por un horario, un límite o una parte, puedes pedir
+  una pausa: esperas 30 segundos, escribes *"Elijo usar esto ahora a propósito"* y tienes 5 minutos
+  solo para eso (si es un servicio de *Agregar rápido*, para todo el servicio: la app y sus
+  dominios). Hasta 3 por día (se puede cambiar). **No** existe durante una sesión de
+  concentración ni durante el enfoque del Pomodoro.
+- **Cuenta regresiva en pantalla.** Una esquina muestra cuánto le queda a lo que tiene límite y
+  estás usando, el enfoque o descanso del Pomodoro y cuánto le queda a una pausa.
+
+**La regla de siempre:** endurecer se puede siempre (agregar, bajar un límite, crear uno). Aflojar
+(quitar algo de una lista, subir o borrar un límite, dar más pausas) solo se puede **sin un bloqueo
+activo** y si hoy no chocaste con eso. Un límite de 0 minutos que hoy no bloqueó nada se puede
+quitar, para que nunca quede una trampa sin salida.
+
 ---
 
 ## Windows
@@ -28,41 +67,52 @@ Para tenerlo a mano, crea un acceso directo en el escritorio que abra `pythonw.e
 
 | Pestaña | Qué haces |
 |---|---|
-| **Sitios web** | Escribe una dirección (`youtube.com`) o usa los botones de *Agregar rápido*. |
-| **Aplicaciones** | Despliega la lista de programas abiertos, escribe el nombre (`discord.exe`) o usa *Examinar…*. |
-| **Horarios** | Elige días y horas. Si la hora final es menor que la inicial, termina al día siguiente (22:00 → 07:00). Si las dos horas son iguales, dura 24 h (`00:00 → 00:00` bloquea el día completo). Los horarios tienen que dejar al menos un rato libre en la semana: el programa rechaza los que harían que el bloqueo no terminara nunca. Si un horario termina justo cuando empieza otro, el fin que se muestra es el del último de la cadena. |
-| **Límites diarios** | Un máximo de uso por día para cada sitio o programa (por ejemplo, `instagram.com`, 30 minutos). La lista muestra cuánto usaste hoy y cuánto te queda. Al pie, las opciones de la cuenta regresiva en pantalla. Ver *Límites diarios* más abajo. |
-| **Ajustes** | Inicio automático con Windows, cómo funciona y *Salir del Bloqueador*. |
+| **Sitios web** | Arriba, el perfil que estás editando (*Nuevo…*, *Renombrar…*, *Borrar*). Escribe una dirección (`youtube.com`), una dirección con ruta (`reddit.com/r/popular`) o usa *Agregar rápido*. En *Partes de sitios* marcas YouTube Shorts, Instagram Reels o Facebook Reels. |
+| **Aplicaciones** | El mismo selector de perfil. Despliega la lista de programas abiertos, escribe el nombre (`discord.exe`) o usa *Examinar…*. |
+| **Horarios** | Elige días, horas y el perfil que bloquea. Si la hora final es menor que la inicial, termina al día siguiente (22:00 → 07:00). Si las dos horas son iguales, dura 24 h (`00:00 → 00:00` bloquea el día completo). Los horarios tienen que dejar al menos un rato libre en la semana: el programa rechaza los que harían que el bloqueo no terminara nunca. Si un horario termina justo cuando empieza otro, el fin que se muestra es el del último de la cadena. |
+| **Límites diarios** | *Agregar límite…* abre un formulario: uno o varios sitios, programas o partes (con dos o más, el límite es compartido y lleva nombre), minutos y/o aperturas, y *Distinto el fin de semana*. La lista muestra cuánto te queda hoy. Al pie, las opciones de la cuenta regresiva en pantalla. |
+| **Historial** | La racha actual y la mejor, un gráfico de los últimos 7 días (en rojo, los días que cortaron la racha), las pausas de hoy y una tabla con el tiempo de hoy, el promedio de 7 días y las aperturas de hoy de cada cosa. |
+| **Ajustes** | Inicio automático con Windows, la pausa consciente (activarla, cuántas por día y de cuántos minutos), *Cómo funciona* y *Salir del Bloqueador*. |
 
-Arriba de las pestañas está el recuadro **Sesión de concentración**: bloquea todo durante las
-horas y minutos que elijas (de 1 minuto a 24 horas), a partir de ahora.
+Arriba de las pestañas está el recuadro **Concentración**:
 
-**Durante un bloqueo** puedes agregar sitios, apps u horarios, pero **no** puedes quitarlos,
-detener la sesión, desactivar el inicio automático ni cerrar el programa (la X solo lo minimiza).
+- **Sesión:** bloquea el perfil que elijas (el último usado, si no cambias nada) durante las horas
+  y minutos que pongas (de 1 minuto a 24 horas), a partir de ahora.
+- **Pomodoro:** *Ajustar…* para los minutos de enfoque y descanso, los ciclos y el perfil;
+  *Empezar* y, en un descanso, *Parar*. Muestra la fase y cuánto le queda.
+
+El botón **Pausa consciente…** lista lo que ahora está bloqueado y se puede pausar.
+
+**Durante un bloqueo** puedes agregar sitios, apps, partes u horarios, pero **no** puedes quitarlos
+de un perfil que esté bloqueando, detener la sesión o el enfoque del Pomodoro, desactivar el inicio
+automático ni cerrar el programa (la X solo lo minimiza). Mientras corre un Pomodoro o hay un límite
+que bloquea algo, el programa tampoco se puede cerrar.
 Única excepción: si una configuración de una versión anterior tiene horarios que cubren toda la
 semana (un bloqueo "sin fin"), sí puedes quitar horarios para que el bloqueo pueda terminar.
 
 ### Límites diarios
 
 - Cuenta el tiempo que el programa o el sitio está **en primer plano** (la ventana activa). El
-  contador vuelve a cero cada día a las 00:00 y no cuenta mientras la PC está suspendida.
-- Los navegadores no dicen qué dirección muestran, así que un sitio se reconoce por el **título
-  de la pestaña activa**, que casi siempre lleva el nombre del sitio (`Inicio • Instagram`,
-  `Video - YouTube`, `Inicio / X`). Una página cuyo título no lo menciona no cuenta, y una
-  página de otro sitio que lo menciona sí.
-- Cuando quedan 5 minutos aparece un aviso. Al acabarse el tiempo, el programa se cierra y el
-  sitio se bloquea en el archivo hosts **hasta las 00:00**. Si su pestaña está a la vista, se
-  cierra (el Bloqueador pulsa Ctrl+W).
-- Agregar un límite o bajarlo se puede siempre. **Quitarlo o aumentarlo, no** durante un bloqueo
-  ni si hoy ya se acabó su tiempo. Mientras haya un límite agotado, el programa tampoco se puede
-  cerrar (la X lo minimiza).
+  contador vuelve a cero cada día a las 00:00 y no cuenta mientras la PC está suspendida. Lo que
+  está bloqueado no suma tiempo ni aperturas.
+- Un sitio se reconoce por la **dirección de la pestaña activa**, que el Bloqueador lee de la
+  barra de direcciones con *UI Automation* (la accesibilidad de Windows) en Chrome, Edge, Brave,
+  Opera, Vivaldi y Firefox. No la guarda: solo la compara con tus listas y límites. Si no puede
+  leerla (otro navegador, o mientras escribes en la barra), usa el **título de la pestaña**, que
+  casi siempre lleva el nombre del sitio (`Inicio • Instagram`, `Video - YouTube`). Las partes
+  (Shorts, Reels) y las direcciones con ruta solo se reconocen por la dirección.
+- Cuando quedan 5 minutos, o empieza la última apertura del día, aparece un aviso. Al acabarse,
+  el programa se cierra y el sitio se bloquea en el archivo hosts **hasta las 00:00**. Si su
+  pestaña está a la vista, se cierra (el Bloqueador pulsa Ctrl+W). Una parte o una dirección con
+  ruta no se puede poner en el archivo hosts: se cierra su pestaña cada vez que aparece.
 - **Cuenta regresiva:** mientras usas algo con límite, una ventanita en una esquina de la
-  pantalla muestra cuánto le queda hoy (`instagram.com   12:34`), y se pone roja en los últimos
-  5 minutos. No recibe el foco ni los clics, que pasan a la ventana de abajo. Al pie de la
-  pestaña *Límites diarios* se elige su tamaño (chico, mediano o grande) y su esquina
+  pantalla muestra cuánto le queda hoy (`instagram.com   12:34`, o `3/10 aperturas`), y se pone
+  roja en los últimos 5 minutos. También muestra el Pomodoro (`Enfoque 12:34`) y las pausas
+  (`discord   Pausa 4:12`). No recibe el foco ni los clics, que pasan a la ventana de abajo. Al pie
+  de la pestaña *Límites diarios* se elige su tamaño (chico, mediano o grande) y su esquina
   (arriba o abajo, a la izquierda o a la derecha), o se desactiva. *Ver cómo queda* la muestra
   unos segundos.
-- El tiempo de hoy se guarda en `C:\ProgramData\Bloqueador\uso.json`.
+- El historial (8 semanas) y las pausas en curso se guardan en `C:\ProgramData\Bloqueador\uso.json`.
 
 ### Cómo funciona
 
@@ -81,6 +131,9 @@ semana (un bloqueo "sin fin"), sí puedes quitar horarios para que el bloqueo pu
 - El archivo hosts no admite comodines: se bloquean el dominio, `www.` y `m.`. Otros subdominios
   (por ejemplo `music.youtube.com`) se agregan aparte.
 - Una VPN, un proxy o Tor se saltan el archivo hosts.
+- La lectura de la barra de direcciones se probó en Chrome. En otros navegadores puede no
+  funcionar: ahí las partes y las direcciones con ruta no se detectan, y los sitios se reconocen
+  por el título.
 - Si cierras el Bloqueador a la fuerza desde el Administrador de tareas, los sitios **siguen**
   bloqueados, pero las apps no, hasta que se vuelva a abrir (al iniciar sesión, si activaste
   el inicio automático).
@@ -118,12 +171,14 @@ windows/
   bloqueador.pyw        punto de entrada: pide permisos y abre la ventana
   bloqueador.ico        ícono para un acceso directo (el mismo de la ventana)
   nucleo/
-    config.py           listas, horarios, límites, sesión y guardado en JSON
-    cuenta.py           cuenta regresiva flotante de los límites
+    config.py           perfiles, horarios, límites, sesión, Pomodoro, pausa y guardado en JSON
+    cuenta.py           cuenta regresiva flotante (límites, Pomodoro y pausas)
+    direccion.py        dirección de la pestaña activa (UI Automation por ctypes) y partes
     hosts.py            bloqueo de sitios con el archivo hosts
+    pausa.py            reglas de la pausa consciente
     procesos.py         programas abiertos, ventana activa y cierre (ctypes, sin librerías externas)
-    uso.py              tiempo de uso de hoy de lo que tiene límite diario
-    motor.py            cada segundo decide si hay bloqueo y lo aplica
+    uso.py              historial de uso, aperturas, rachas y pausas en curso
+    motor.py            cada segundo decide qué está bloqueado y lo aplica
     autoinicio.py       tarea del Programador de tareas para abrir al iniciar sesión
     interfaz.py         la ventana (tkinter)
   tests/test_nucleo.py
@@ -181,19 +236,27 @@ Al abrirla, la pestaña **Inicio** muestra qué falta activar:
 
 | Pestaña | Qué haces |
 |---|---|
-| **Inicio** | Ves si hay un bloqueo y hasta cuándo, empiezas una **sesión de concentración** (con los botones rápidos o escribiendo horas y minutos, hasta 24 horas) y revisas qué falta activar. |
-| **Apps** | Marcas las apps instaladas que quieres bloquear. El teléfono, los ajustes y el propio Bloqueador no se pueden bloquear. |
-| **Sitios** | Escribes una dirección (`youtube.com`) o usas *Agregar rápido*, que también agrega los dominios de videos e imágenes de cada servicio y ofrece bloquear su app. |
-| **Límites** | Un máximo de uso por día para cada app o sitio (por ejemplo, Instagram, 30 minutos). Cada límite muestra cuánto usaste hoy. Tocar uno lo carga en el formulario para cambiarlo. Al final, las opciones de la cuenta regresiva en pantalla. |
-| **Horarios** | Igual que en Windows: si la hora final es menor, termina al día siguiente, y si las dos son iguales, dura 24 h. No se aceptan horarios que cubran la semana entera. Si un horario empieza justo cuando termina otro (o una sesión), el bloqueo sigue sin pausa y la app muestra el fin real. |
-| **Ajustes** | Modo estricto, Protección contra desinstalación y cómo funciona cada cosa (también *"Qué no cubre"*). |
+| **Inicio** | Ves si hay un bloqueo, hasta cuándo y qué perfiles bloquea; empiezas una **sesión de concentración** eligiendo el perfil (con los botones rápidos o escribiendo horas y minutos, hasta 24 horas) o un **Pomodoro**; ves tu racha (*Ver historial* abre el gráfico y la tabla) y revisas qué falta activar. |
+| **Apps** | Arriba, el perfil que estás editando (crear, renombrar, borrar). Marcas las apps instaladas que quieres bloquear. El teléfono, los ajustes y el propio Bloqueador no se pueden bloquear. |
+| **Sitios** | El mismo selector de perfil. Escribes una dirección (`youtube.com`), una con ruta (`reddit.com/r/popular`) o usas *Agregar rápido*, que también agrega los dominios de videos e imágenes de cada servicio y ofrece bloquear su app. En *Partes de sitios y apps* activas YouTube Shorts, Instagram Reels o Facebook Reels. |
+| **Límites** | Un tope por día de minutos y/o aperturas, para una app, un sitio, una parte o varias juntas (límite compartido), con otro valor para el fin de semana si quieres. Cada límite muestra cuánto te queda hoy. Al final, las opciones de la cuenta regresiva en pantalla. |
+| **Horarios** | Igual que en Windows, con el perfil de cada horario: si la hora final es menor, termina al día siguiente, y si las dos son iguales, dura 24 h. No se aceptan horarios que cubran la semana entera. Si un horario empieza justo cuando termina otro (o una sesión), el bloqueo sigue sin pausa y la app muestra el fin real. |
+| **Ajustes** | Modo estricto, Protección contra desinstalación, la pausa consciente (activarla, cuántas por día y de cuántos minutos) y cómo funciona cada cosa (también *"Qué no cubre"*). |
+
+La **pausa consciente** aparece como botón en la pantalla de bloqueo, solo cuando lo bloqueado se
+puede pausar (te dice cuántas te quedan hoy).
 
 ### Cómo funciona
 
 - **Apps:** un *servicio de accesibilidad* detecta qué app pasa a primer plano y, si está
   bloqueada, la tapa con la pantalla de bloqueo. También cierra las ventanas de imagen en imagen
-  (PiP) de esas apps. Solo mira el nombre de cada app: no lee lo que hay en pantalla (salvo la
-  barra de direcciones del navegador si pusiste límite a algún sitio; ver *Límites diarios*).
+  (PiP) de esas apps. Mira el nombre de cada app; no lee lo que hay en pantalla, salvo dos cosas:
+  la barra de direcciones del navegador si tienes sitios en tus listas o límites, y los
+  identificadores de las vistas de YouTube, Instagram y Facebook (no sus textos) si tienes alguna
+  parte, para saber si estás en Shorts o Reels. No guarda direcciones ni nada de esas pantallas.
+- **Partes:** en las apps, si una parte está bloqueada, el Bloqueador pulsa *Atrás* (hasta 3
+  veces) y muestra un aviso breve; si no sale, la tapa con la pantalla de bloqueo. En el navegador
+  se tapa con la pantalla de bloqueo, como un sitio.
 - **Sitios web:** una *VPN local* (`VpnService`) que solo recibe las consultas DNS. Si el sitio
   está en la lista y hay un bloqueo, responde "no existe"; si no, la reenvía al DNS de tu red.
   El resto del tráfico no pasa por la VPN, y nada se envía a servidores del Bloqueador. Si la red
@@ -203,18 +266,19 @@ Al abrirla, la pestaña **Inicio** muestra qué falta activar:
 - **Durante un bloqueo** puedes agregar sitios, apps y horarios, o extender la sesión, pero no
   quitar nada, detener el bloqueo, apagar el modo estricto ni quitar la Protección contra
   desinstalación.
-- **Límites diarios:** el servicio de accesibilidad cuenta el tiempo que cada app con límite
-  está en pantalla (no cuenta con la pantalla apagada). Para los sitios lee la **barra de
-  direcciones** de los navegadores conocidos (Chrome, Samsung Internet, Firefox, Edge, Brave,
-  Opera, Vivaldi, DuckDuckGo y algunos más), solo si hay algún sitio con límite, y no guarda la
-  dirección. Cuando quedan 5 minutos aparece un aviso; al acabarse, la app o el sitio se tapa
-  con la pantalla de bloqueo hasta las 00:00. El filtro de sitios también deja de resolverlo.
-  Si un sitio se acaba, la pantalla de bloqueo ofrece *Abrir otra página* en el mismo
-  navegador. Agregar o bajar un límite se puede siempre; quitarlo o aumentarlo, no durante un
-  bloqueo ni si hoy ya se acabó su tiempo.
+- **Límites e historial:** el servicio de accesibilidad mide el tiempo y las aperturas de lo que
+  está en tus listas o límites mientras está en pantalla (no cuenta con la pantalla apagada ni
+  mientras está bloqueado). Para los sitios lee la **barra de direcciones** de los navegadores
+  conocidos (Chrome, Samsung Internet, Firefox, Edge, Brave, Opera, Vivaldi, DuckDuckGo y algunos
+  más) y no guarda la dirección. Cuando quedan 5 minutos, o empieza la última apertura del día,
+  aparece un aviso; al acabarse, la app o el sitio se tapa con la pantalla de bloqueo hasta las
+  00:00. El filtro de sitios también deja de resolverlo (salvo direcciones con ruta y partes, que
+  el filtro DNS no puede distinguir). Si un sitio está bloqueado, la pantalla de bloqueo ofrece
+  *Abrir otra página* en el mismo navegador.
 - **Cuenta regresiva:** mientras usas una app o un sitio con límite, el servicio de
-  accesibilidad muestra en una esquina cuánto le queda hoy, y se pone roja en los últimos
-  5 minutos. Es una ventana de accesibilidad: no necesita el permiso de mostrar sobre otras
+  accesibilidad muestra en una esquina cuánto le queda hoy (o `3/10 aperturas`), y se pone roja
+  en los últimos 5 minutos. También muestra el Pomodoro (`Enfoque 12:34`) y la pausa de lo que
+  estás usando (`Pausa 4:12`). Es una ventana de accesibilidad: no necesita el permiso de mostrar sobre otras
   apps y los toques pasan a la app de abajo. Su tamaño, su esquina y si se muestra se eligen al
   final de la pestaña *Límites*.
 
@@ -300,6 +364,10 @@ Algunas cosas no se pueden resolver desde una app normal:
   nuevo, sin *"Acceso a datos de uso"*, una pantalla de Ajustes que ya estaba abierta (por
   ejemplo, Opciones de desarrollador) se puede volver a abrir durante el bloqueo.
 - Las **notificaciones y los widgets** de las apps bloqueadas siguen apareciendo.
+- **Partes dentro de las apps:** se reconocen por los identificadores internos de sus pantallas,
+  que YouTube, Instagram o Facebook pueden cambiar en una actualización; entonces la parte deja
+  de detectarse hasta actualizar la tabla (`dominio/Partes.kt`). Facebook Reels no se probó.
+  Tampoco se cubren las apps *Lite* ni las partes en pantalla dividida.
 - **Cambiar la hora** del teléfono puede terminar un bloqueo antes de tiempo (con el modo estricto,
   Ajustes no se abre durante el bloqueo). Cambiar solo la zona horaria no acorta una sesión.
 
@@ -336,9 +404,10 @@ Si la ruta de la carpeta del proyecto es muy larga, la compilación falla con er
 Para evitarlo, asígnale una letra de unidad: `subst B: "<carpeta del proyecto>"`, compila desde
 `B:\android` y al terminar quita la unidad con `subst B: /d`.
 
-Las 64 pruebas corren en la PC, no en el teléfono. Cubren las reglas: horarios, estado del
-bloqueo, guardado de la configuración (JSON), dominios, textos de fechas y duraciones, y la
-lectura y armado de las consultas DNS.
+Las 210 pruebas corren en la PC, no en el teléfono. Cubren las reglas: horarios, perfiles,
+estado del bloqueo, límites, historial y rachas, Pomodoro, pausa consciente, direcciones y partes,
+guardado de la configuración (JSON), dominios, textos de fechas y duraciones, y la lectura y
+armado de las consultas DNS.
 
 Además se probó en un **Samsung Galaxy S23 con Android 16 (One UI 8.5)**, por USB:
 
@@ -347,7 +416,11 @@ Además se probó en un **Samsung Galaxy S23 con Android 16 (One UI 8.5)**, por 
 - el modo estricto: Ajustes, Información de la app, Accesibilidad, VPN, Opciones de desarrollador
   y Play Store;
 - la vuelta a la normalidad al terminar el bloqueo;
-- el arranque del filtro después de actualizar la app.
+- el arranque del filtro después de actualizar la app;
+- los límites diarios de una app y de un sitio, con su cuenta regresiva;
+- YouTube Shorts bloqueado dentro de la app de YouTube durante una sesión con un perfil que solo
+  tenía esa parte (el Bloqueador pulsa Atrás y el resto de YouTube sigue funcionando), y que las
+  vistas de Instagram Reels se reconocen en la pestaña Reels y no en el feed.
 
 Queda por probar en otros teléfonos, sobre todo Xiaomi, Huawei y Oppo, y en Android 8 a 13.
 
@@ -355,10 +428,11 @@ Queda por probar en otros teléfonos, sobre todo Xiaomi, Huawei y Oppo, y en And
 
 ```
 android/app/src/main/java/com/bloqueador/android/
-  dominio/     reglas: configuración, horarios, estado del bloqueo, dominios y paquetes
-  datos/       guardado de la configuración y del tiempo de uso de hoy
+  dominio/     reglas: configuración, perfiles, horarios, estado del bloqueo, límites, historial,
+               Pomodoro, pausa, direcciones y partes, dominios y paquetes
+  datos/       guardado de la configuración, del historial de uso y de las pausas en curso
   bloqueo/     servicio de accesibilidad, VPN (filtro DNS), pantalla de bloqueo, arranque,
                protección contra desinstalación
-  ui/          pantallas (Inicio, Apps, Sitios, Límites, Horarios, Ajustes)
+  ui/          pantallas (Inicio, Apps, Sitios, Límites, Horarios, Ajustes, Historial)
 android/app/src/test/...      pruebas de las reglas y del análisis DNS
 ```

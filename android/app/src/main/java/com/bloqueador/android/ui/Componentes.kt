@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -38,19 +41,27 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bloqueador.android.bloqueo.AdminDispositivo
 import com.bloqueador.android.bloqueo.Servicios
 import com.bloqueador.android.datos.Almacen
 import com.bloqueador.android.dominio.Config
+import com.bloqueador.android.dominio.Objetivo
+import com.bloqueador.android.dominio.TipoObjetivo
+import com.bloqueador.android.dominio.sePuedeQuitar
 
 /** Margen lateral de todas las pantallas. */
 internal val MARGEN = 16.dp
 
 /** Aviso cuando el teléfono no deja abrir una pantalla de Ajustes. */
 internal const val SIN_AJUSTES = "No se pudo abrir Ajustes en este teléfono."
+
+/** Por qué no se puede quitar algo de las listas de un perfil (ni borrarlo). */
+internal const val NO_QUITAR_EN_USO = "Este perfil está en uso: no puedes quitarle nada hasta que deje de bloquear."
 
 /** Reemplaza a los botones que llevan a Ajustes mientras el modo estricto los bloquea. */
 internal const val DISPONIBLE_AL_TERMINAR = "Disponible cuando termine el bloqueo (modo estricto)."
@@ -180,6 +191,42 @@ fun AvisoBloqueo(texto: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(10.dp))
             Text(texto, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/**
+ * Un número con "−" y "+" a los lados: "Enfoque   − 25 min +". Cambia de a [paso] dentro de
+ * [rango]. [masHabilitado] permite deshabilitar solo el "+" (subir puede ser aflojar).
+ */
+@Composable
+fun FilaNumero(
+    etiqueta: String,
+    valor: Int,
+    rango: IntRange,
+    paso: Int = 1,
+    unidad: String = "",
+    masHabilitado: Boolean = true,
+    onCambiar: (Int) -> Unit,
+) {
+    val texto = if (unidad.isEmpty()) "$valor" else "$valor $unidad"
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(etiqueta, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(
+            onClick = { onCambiar((valor - paso).coerceIn(rango)) },
+            enabled = valor > rango.first,
+            modifier = Modifier.semantics { contentDescription = "Menos: $etiqueta" },
+        ) { Text("−", style = MaterialTheme.typography.titleLarge) }
+        Text(
+            texto,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 64.dp),
+        )
+        TextButton(
+            onClick = { onCambiar((valor + paso).coerceIn(rango)) },
+            enabled = masHabilitado && valor < rango.last,
+            modifier = Modifier.semantics { contentDescription = "Más: $etiqueta" },
+        ) { Text("+", style = MaterialTheme.typography.titleLarge) }
     }
 }
 
@@ -353,6 +400,27 @@ fun leerServicios(context: Context): EstadoServicios {
     )
 }
 
+/**
+ * El nombre de lo que tiene la clave [clave] ("app:...", "sitio:...", "parte:..."): el nombre
+ * visible de la app (o su paquete, si no se puede leer), el sitio o el nombre de la parte.
+ */
+@Suppress("DEPRECATION")
+fun nombreObjetivo(context: Context, clave: String): String {
+    val o = Objetivo.desdeClave(clave) ?: return clave
+    if (o.tipo != TipoObjetivo.APP) return o.nombreVisible
+    return try {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getApplicationInfo(o.nombre, PackageManager.ApplicationInfoFlags.of(0L))
+        } else {
+            pm.getApplicationInfo(o.nombre, 0)
+        }
+        pm.getApplicationLabel(info).toString().trim().ifEmpty { o.nombre }
+    } catch (e: Exception) {
+        o.nombre
+    }
+}
+
 /** Arranca la VPN sin dejar escapar excepciones. Devuelve false si no arrancó. */
 fun iniciarVpnSeguro(context: Context): Boolean = seguro { Servicios.iniciarVpn(context) }
 
@@ -364,18 +432,31 @@ fun reafirmarVpn(context: Context) {
 
 // ------------------------------------------------------------------------------ configuración
 
-/** Une [nuevos] a [lista] sin duplicados y en orden alfabético. */
-fun unirOrdenado(lista: List<String>, nuevos: Collection<String>): List<String> =
-    (lista + nuevos).toSortedSet().toList()
+/**
+ * Aplica un cambio que QUITA algo del perfil [perfil] (de sus listas) o lo borra, solo si ese
+ * perfil no está en uso (ver [Config.perfilEnUso]): un bloqueo con otro perfil no lo impide.
+ * Vuelve a comprobarlo con la configuración guardada, también dentro de la actualización.
+ * Devuelve false si estaba en uso.
+ */
+fun quitarDePerfil(perfil: String, cambio: (Config) -> Config): Boolean {
+    if (Almacen.config.perfilEnUso(perfil)) return false
+    var hecho = false
+    Almacen.actualizar { c ->
+        if (c.perfilEnUso(perfil)) {
+            c
+        } else {
+            hecho = true
+            cambio(c)
+        }
+    }
+    return hecho
+}
 
 /**
- * Aplica un cambio que QUITA algo de la configuración solo si no hay un bloqueo activo.
- * Vuelve a comprobar el estado con la configuración guardada (no con la que muestra la
- * pantalla), también dentro de la actualización. Devuelve false si había un bloqueo.
- *
- * Única excepción: si los horarios cubren toda la semana (el bloqueo no terminaría nunca),
- * deja quitar horarios, y solo horarios. La interfaz ya no deja crear algo así, pero puede
- * venir de una configuración guardada por una versión anterior.
+ * Aplica un cambio que QUITA algo de la configuración (un horario, el modo estricto...) solo si
+ * no hay un bloqueo activo (ver [sePuedeQuitar]). Vuelve a comprobar el estado con la
+ * configuración guardada (no con la que muestra la pantalla), también dentro de la actualización.
+ * Devuelve false si había un bloqueo.
  */
 fun quitarSiLibre(cambio: (Config) -> Config): Boolean {
     val guardada = Almacen.config
@@ -392,13 +473,3 @@ fun quitarSiLibre(cambio: (Config) -> Config): Boolean {
     }
     return hecho
 }
-
-private fun sePuedeQuitar(antes: Config, despues: Config): Boolean {
-    val estado = antes.estado()
-    if (!estado.activo) return true
-    return estado.permanente && soloQuitaHorarios(antes, despues)
-}
-
-/** True si [despues] es [antes] con algunos horarios menos y nada más cambiado. */
-private fun soloQuitaHorarios(antes: Config, despues: Config): Boolean =
-    despues == antes.copy(horarios = despues.horarios) && antes.horarios.containsAll(despues.horarios)
