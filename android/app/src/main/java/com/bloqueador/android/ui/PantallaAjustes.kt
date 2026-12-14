@@ -398,10 +398,10 @@ private fun TarjetaPausa(config: Config, bloqueado: Boolean, avisar: (String) ->
             Switch(checked = p.activa, onCheckedChange = null, enabled = p.activa || puedeAflojar)
         }
         Text(
-            "Lo que bloquea un horario o un límite diario se puede desbloquear un rato desde la " +
-                "pantalla de bloqueo: esperas $ESPERA_PAUSA_S segundos y escribes «$FRASE_PAUSA». No " +
-                "vale contra una sesión de concentración ni durante el enfoque del Pomodoro. El " +
-                "tiempo de la pausa cuenta para tus límites.",
+            "Lo que bloquea un horario, una sesión de concentración o un límite diario se puede " +
+                "desbloquear un rato desde la pantalla de bloqueo: esperas $ESPERA_PAUSA_S segundos y " +
+                "escribes «$FRASE_PAUSA». No vale durante el enfoque del Pomodoro. El tiempo de la " +
+                "pausa cuenta para tus límites.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

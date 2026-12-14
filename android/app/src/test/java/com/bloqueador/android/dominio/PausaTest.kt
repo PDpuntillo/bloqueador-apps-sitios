@@ -116,17 +116,94 @@ class PausaTest {
     }
 
     @Test
-    fun loDeLaSesionOElEnfoqueNo() {
+    fun loDeLaSesionSePuedePausar() {
         val conSesion = config { it.copy(sesionFin = DIEZ.plusHours(1).toInstant(UTC), sesionPerfil = "Sesión") }
-        assertFalse(sePuede(TT, conSesion))
-        // Lo bloquean el horario y además la sesión: no.
-        assertFalse(sePuede(IG, conSesion))
+        // Solo lo bloquea la sesión: sí.
+        assertTrue(sePuede(TT, conSesion))
+        // Lo bloquean el horario y además la sesión: también.
+        assertTrue(sePuede(IG, conSesion))
         // Lo que solo bloquea el horario, sí.
         assertTrue(sePuede(X, conSesion))
+        // Con las mismas reglas: hacen falta pausas.
+        assertFalse(sePuede(TT, conSesion, UsoHoy(LUNES, DiaUso(pausas = 3))))
+        assertFalse(sePuede(TT, conSesion.copy(pausa = AjustesPausa(activa = false))))
+        // Terminada la sesión, ya no está bloqueado: no hay nada que pausar.
+        assertFalse(sePuede(TT, conSesion, ahora = DIEZ.plusHours(1)))
+    }
+
+    @Test
+    fun loDelEnfoqueDelPomodoroNoSePausa() {
         val enEnfoque = config { it.copy(pomodoro = Pomodoro(DIEZ.minusMinutes(5).toInstant(UTC), perfil = "Trabajo")) }
         assertFalse(sePuede(X, enEnfoque))
         // En el descanso del Pomodoro manda el horario: sí.
         assertTrue(sePuede(X, enEnfoque, ahora = DIEZ.plusMinutes(22)))
+        // Solo el enfoque (sin horario), aunque además lo bloquee un límite: no.
+        val soloEnfoque = Config(
+            perfiles = listOf(Perfil(PERFIL_PRINCIPAL), TRABAJO),
+            pomodoro = Pomodoro(DIEZ.minusMinutes(5).toInstant(UTC), perfil = "Trabajo"),
+            limites = listOf(Limite.simple(X, minutos = 0)),
+        )
+        assertFalse(sePuede(X, soloEnfoque))
+        assertFalse(sePuede(IG, soloEnfoque))
+        assertEquals(emptyList<Objetivo>(), objetivosAPausar(X, soloEnfoque, soloEnfoque.estado(DIEZ, UTC), UsoHoy(LUNES)))
+        // En el descanso queda solo el límite: sí.
+        assertTrue(sePuede(X, soloEnfoque, ahora = DIEZ.plusMinutes(22)))
+    }
+
+    @Test
+    fun loDeLaSesionYElEnfoqueALaVezNoSePausa() {
+        // La sesión con "Sesión" (TikTok e Instagram) y el enfoque con "Trabajo" (x.com, Instagram, Shorts).
+        val ambos = config {
+            it.copy(
+                sesionFin = DIEZ.plusHours(1).toInstant(UTC),
+                sesionPerfil = "Sesión",
+                pomodoro = Pomodoro(DIEZ.minusMinutes(5).toInstant(UTC), perfil = "Trabajo"),
+            )
+        }
+        assertTrue(sePuede(TT, ambos))    // solo la sesión
+        assertFalse(sePuede(IG, ambos))   // la sesión y el enfoque
+        assertFalse(sePuede(X, ambos))    // el horario y el enfoque
+        // La sesión y el enfoque con el mismo perfil: lo de ese perfil, no.
+        val mismoPerfil = config {
+            it.copy(
+                sesionFin = DIEZ.plusHours(1).toInstant(UTC),
+                sesionPerfil = "Sesión",
+                pomodoro = Pomodoro(DIEZ.minusMinutes(5).toInstant(UTC), perfil = "Sesión"),
+            )
+        }
+        assertFalse(sePuede(TT, mismoPerfil))
+        assertFalse(sePuede(IG, mismoPerfil))
+        assertTrue(sePuede(X, mismoPerfil))   // solo el horario
+    }
+
+    @Test
+    fun unaPausaSigueSiDespuesEmpiezaUnaSesion() {
+        // A las 10:00 se pausa x.com (lo bloquea el horario de "Trabajo").
+        val cfg = config()
+        assertTrue(sePuede(X, cfg))
+        val pausados = setOf(X.clave)
+        // A las 10:05 empieza una sesión con "Trabajo" (que también tiene x.com) hasta las 11:05.
+        val conSesion = cfg.conSesion(DIEZ.plusMinutes(65).toInstant(UTC), "Trabajo", DIEZ.plusMinutes(5).toInstant(UTC))
+        val durante = conSesion.estado(DIEZ.plusMinutes(6), UTC)
+        assertTrue(MOTIVO_SESION in durante.perfiles.getValue("Trabajo"))
+        val bloqueadas = durante.bloqueadas(pausados)
+        assertFalse(bloqueadas.contiene(X))
+        assertFalse("x.com" in bloqueadas.sitiosEnteros)   // la VPN tampoco lo bloquea
+        assertTrue(bloqueadas.contiene(IG))                 // lo demás, sí
+        // Ya pausado: no hace falta otra pausa.
+        assertFalse(sePuede(X, conSesion, UsoHoy(LUNES, pausados = pausados), DIEZ.plusMinutes(6)))
+        // Lo mismo con una sesión sola, sin horario (de 12:15 a 13:00; la pausa empezó antes).
+        val otraSesion = Config(
+            perfiles = listOf(Perfil(PERFIL_PRINCIPAL), TRABAJO),
+            sesionFin = LUNES.atTime(13, 0).toInstant(UTC),
+            sesionPerfil = "Trabajo",
+        )
+        assertFalse(otraSesion.estado(LUNES.atTime(12, 30), UTC).bloqueadas(pausados).contiene(X))
+        // Pero si empieza un enfoque del Pomodoro con x.com, vuelve a bloquearse.
+        val conEnfoque = conSesion.copy(pomodoro = Pomodoro(DIEZ.plusMinutes(5).toInstant(UTC), perfil = "Trabajo"))
+        val enEnfoque = conEnfoque.estado(DIEZ.plusMinutes(6), UTC).bloqueadas(pausados)
+        assertTrue(enEnfoque.contiene(X))
+        assertTrue("x.com" in enEnfoque.sitiosEnteros)
     }
 
     @Test
@@ -138,9 +215,9 @@ class PausaTest {
         assertFalse(sePuede(Objetivo.app("com.b"), cfg))   // todavía le queda
         val agotado = UsoHoy(LUNES, DiaUso(ms = mapOf(tiktok.clave to 30 * MIN)))
         assertTrue(sePuede(Objetivo.app("com.b"), cfg, agotado))
-        // Un límite agotado no vale contra la sesión.
+        // Si además lo bloquea la sesión, también.
         val conSesion = Config(perfiles = listOf(SESION), sesionFin = DIEZ.plusHours(1).toInstant(UTC), limites = listOf(prohibido))
-        assertFalse(sePuede(TT, conSesion))
+        assertTrue(sePuede(TT, conSesion))
     }
 
     @Test
@@ -301,29 +378,49 @@ class PausaTest {
         assertEquals(emptyList<Objetivo>(), objetivosAPausar(IG, cfg, cfg.estado(LUNES.atTime(13, 0), UTC), hoy))
     }
 
-    @Test
-    fun loDelServicioQueBloqueaLaSesionNoSePausa() {
-        // instagram.com lo bloquean el horario y la sesión: queda bloqueado; cdninstagram.com, de un límite, se pausa.
+    /**
+     * Instagram (la app) lo bloquea un horario; instagram.com, el horario y además lo que se pase
+     * en [cambio] (la sesión o el enfoque del Pomodoro con el perfil "Otro"); cdninstagram.com, un
+     * límite de 0 minutos.
+     */
+    private fun configServicio(cambio: (Config) -> Config): Config {
         val horario = Perfil("Horario", Listas(apps = listOf(IG.nombre), sitios = listOf("instagram.com")))
-        val sesion = Perfil("Sesión", Listas(sitios = listOf("instagram.com")))
-        val cdn = Limite.simple(igCdn, minutos = 0)
-        val cfg = Config(
-            perfiles = listOf(Perfil(PERFIL_PRINCIPAL), horario, sesion),
-            horarios = listOf(Horario(setOf(0), "09:00", "12:00", "Horario")),
-            sesionFin = DIEZ.plusHours(1).toInstant(UTC),
-            sesionPerfil = "Sesión",
-            limites = listOf(cdn),
+        val otro = Perfil("Otro", Listas(sitios = listOf("instagram.com")))
+        return cambio(
+            Config(
+                perfiles = listOf(Perfil(PERFIL_PRINCIPAL), horario, otro),
+                horarios = listOf(Horario(setOf(0), "09:00", "12:00", "Horario")),
+                limites = listOf(Limite.simple(igCdn, minutos = 0)),
+            )
         )
+    }
+
+    @Test
+    fun loDelServicioQueBloqueaLaSesionTambienSePausa() {
+        val cfg = configServicio { it.copy(sesionFin = DIEZ.plusHours(1).toInstant(UTC), sesionPerfil = "Otro") }
         val estado = cfg.estado(DIEZ, UTC)
         val hoy = UsoHoy(LUNES)
-        assertEquals(listOf(IG, igCdn), objetivosAPausar(IG, cfg, estado, hoy))
-        // El límite que bloqueaba cdninstagram.com queda chocado; es una sola pausa para todo.
         val objetivos = objetivosAPausar(IG, cfg, estado, hoy)
+        assertEquals(listOf(IG, igCdn, igWeb), objetivos)
+        // El límite que bloqueaba cdninstagram.com queda chocado; es una sola pausa para todo.
         val choques = objetivos.flatMap { o -> limitesQueBloquean(o, cfg, hoy).map { it.clave } }
         val h = Historial(desde = LUNES).conPausa(LUNES, objetivos.map { it.clave }, 9_000L, choques)
         assertEquals(1, h.dia(LUNES).pausas)
-        assertEquals(setOf(cdn.clave), h.dia(LUNES).choques)
-        assertEquals(mapOf(IG.clave to 9_000L, igCdn.clave to 9_000L), h.pausasActivas)
+        assertEquals(setOf(Limite.simple(igCdn, minutos = 0).clave), h.dia(LUNES).choques)
+        assertEquals(mapOf(IG.clave to 9_000L, igCdn.clave to 9_000L, igWeb.clave to 9_000L), h.pausasActivas)
+        // Durante la pausa, la sesión no bloquea instagram.com (tampoco en la VPN).
+        assertFalse("instagram.com" in estado.bloqueadas(h.pausados(0L)).sitiosEnteros)
+    }
+
+    @Test
+    fun loDelServicioQueBloqueaElEnfoqueNoSePausa() {
+        // instagram.com lo bloquea además el enfoque: queda bloqueado; cdninstagram.com, de un límite, se pausa.
+        val cfg = configServicio { it.copy(pomodoro = Pomodoro(DIEZ.minusMinutes(5).toInstant(UTC), perfil = "Otro")) }
+        val estado = cfg.estado(DIEZ, UTC)
+        val hoy = UsoHoy(LUNES)
+        assertEquals(listOf(IG, igCdn), objetivosAPausar(IG, cfg, estado, hoy))
+        assertEquals(emptyList<Objetivo>(), objetivosAPausar(igWeb, cfg, estado, hoy))
+        assertTrue("instagram.com" in estado.bloqueadas(setOf(IG.clave, igCdn.clave, igWeb.clave)).sitiosEnteros)
     }
 
     @Test

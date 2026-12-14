@@ -236,8 +236,8 @@ class PerfilesTest {
         assertEquals(mapOf("Trabajo" to setOf(MOTIVO_HORARIO), "Noche" to setOf(MOTIVO_SESION)), e.perfiles)
         assertEquals(TRABAJO.listas + NOCHE.listas, e.listas)
         assertFalse(e.listas.contiene(Objetivo.app("com.c")))   // "Principal" no está activo
-        // Lo de la sesión no se puede pausar; lo del horario, sí.
-        assertEquals(NOCHE.listas, e.firmes)
+        // Lo de la sesión y lo del horario se pueden pausar: nada es firme.
+        assertEquals(Listas.VACIAS, e.firmes)
         // Terminada la sesión, solo queda el horario.
         val despues = cfg.estado(dia(0, 11, 30), UTC)
         assertEquals(mapOf("Trabajo" to setOf(MOTIVO_HORARIO)), despues.perfiles)
@@ -260,10 +260,12 @@ class PerfilesTest {
         assertEquals(mapOf("Noche" to setOf(MOTIVO_SESION, MOTIVO_HORARIO, MOTIVO_POMODORO)), e.perfiles)
         assertEquals("sesión, horario y Pomodoro", e.motivo)
         assertEquals(NOCHE.listas, e.listas)
+        // Con el enfoque, lo del perfil no se puede pausar.
+        assertEquals(NOCHE.listas, e.firmes)
     }
 
     @Test
-    fun lasPausasLiberanLoDelHorarioPeroNoLoDeLaSesion() {
+    fun lasPausasLiberanLoDelHorarioYLoDeLaSesionPeroNoLoDelEnfoque() {
         val cfg = Config(
             perfiles = TRES,
             horarios = listOf(Horario(setOf(0), "09:00", "12:00", "Trabajo")),
@@ -272,10 +274,16 @@ class PerfilesTest {
         )
         val e = cfg.estado(dia(0, 10), UTC)
         assertEquals(e.listas, e.bloqueadas(emptySet()))
-        val sinX = e.bloqueadas(setOf("sitio:x.com", "app:com.c"))
+        val pausados = setOf("sitio:x.com", "app:com.c")
+        val sinX = e.bloqueadas(pausados)
         assertFalse(sinX.contiene(Objetivo.sitio("x.com")))   // del horario: pausado
-        assertTrue(sinX.contiene(Objetivo.app("com.c")))      // de la sesión: sigue
+        assertFalse(sinX.contiene(Objetivo.app("com.c")))     // de la sesión: pausado
         assertTrue(sinX.contiene(Objetivo.app("com.a")))
+        // Con un enfoque del Pomodoro de "Principal", com.c vuelve a bloquearse; x.com sigue pausado.
+        val conEnfoque = cfg.copy(pomodoro = Pomodoro(aInstante(dia(0, 10), UTC), perfil = "Principal"))
+        val enEnfoque = conEnfoque.estado(dia(0, 10, 5), UTC).bloqueadas(pausados)
+        assertTrue(enEnfoque.contiene(Objetivo.app("com.c")))
+        assertFalse(enEnfoque.contiene(Objetivo.sitio("x.com")))
     }
 
     // ---------- referencias, renombrar y borrar ----------

@@ -1,13 +1,14 @@
 """Pausa consciente: usar un rato algo bloqueado, a propósito.
 
-Se puede pausar un objetivo que ahora está bloqueado por un horario o por un límite (agotado o de
-0 minutos), incluidas las partes y las direcciones con ruta. No si lo bloquea la sesión de
-concentración o el enfoque del Pomodoro (aunque además lo bloquee un horario). Para pausar hay que
-esperar 30 s con la cuenta a la vista y escribir la frase; entonces ese objetivo queda libre unos
-minutos (solo él: en un límite compartido, los demás siguen bloqueados; pero un sitio de un servicio
-con varios dominios, como X y Twitter, se pausa junto con los otros). Mientras dura no lo
-bloquean horarios ni límites, pero sí una sesión o un enfoque que empiecen después. El tiempo que se
-usa en la pausa se mide igual. Las pausas en curso y las usadas en el día van en uso.json.
+Se puede pausar un objetivo que ahora está bloqueado por la sesión de concentración, por un horario
+o por un límite (agotado o de 0 minutos), incluidas las partes y las direcciones con ruta. No si lo
+bloquea el enfoque del Pomodoro (aunque además lo bloquee otra cosa). Para pausar hay que esperar
+30 s con la cuenta a la vista y escribir la frase; entonces ese objetivo queda libre unos minutos
+(solo él: en un límite compartido, los demás siguen bloqueados; pero un sitio de un servicio con
+varios dominios, como X y Twitter, se pausa junto con los otros). Mientras dura no lo bloquean la
+sesión, los horarios ni los límites (tampoco una sesión que empiece después); solo un enfoque del
+Pomodoro manda sobre la pausa. El tiempo que se usa en la pausa se mide igual. Las pausas en curso y
+las usadas en el día van en uso.json.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ FRASE = "Elijo usar esto ahora a propósito"
 ESPERA_S = 30           # la espera antes de poder escribir la frase y pausar
 AVISO_FIN_S = 60        # se avisa cuando le queda un minuto a la pausa
 LIMITE = "límite"       # el otro motivo de bloqueo, además de los de Estado.perfiles
-FIJOS = frozenset({SESION, POMODORO})   # lo que bloquean no se puede pausar
+FIJOS = frozenset({POMODORO})   # lo que bloquea el enfoque del Pomodoro no se puede pausar
 NOMBRES_MOTIVO = {SESION: "sesión de concentración", HORARIO: "horario", POMODORO: "enfoque del Pomodoro",
                   LIMITE: "límite diario"}
 
@@ -50,12 +51,14 @@ def motivos_de_bloqueo(cfg: Config, estado: Estado, agotados: list[Limite]) -> d
 
 
 def se_puede_pausar(motivos: set[str]) -> bool:
-    """Lo bloqueado solo por horarios o límites se puede pausar; lo de la sesión o el enfoque, no."""
+    """Lo bloqueado por la sesión, horarios o límites se puede pausar; lo del enfoque del Pomodoro, no
+    (aunque además lo bloquee otra cosa)."""
     return bool(motivos) and not motivos & FIJOS
 
 
 def bloqueados(motivos: dict[str, set[str]], pausados: set[str]) -> set[str]:
-    """Lo que de verdad está bloqueado: todo lo de `motivos` menos lo pausado (si se puede pausar)."""
+    """Lo que de verdad está bloqueado: todo lo de `motivos` menos lo pausado (si se puede pausar:
+    una sesión que empezó después no le gana a la pausa; un enfoque del Pomodoro, sí)."""
     return {clave for clave, m in motivos.items() if clave not in pausados or not se_puede_pausar(m)}
 
 
@@ -65,8 +68,8 @@ def quedan(cfg: Config, uso: Uso) -> int:
 
 
 def pausables(cfg: Config, motivos: dict[str, set[str]], uso: Uso, ahora: datetime) -> list[str]:
-    """Lo que ahora se puede pausar: está bloqueado, solo por horarios o límites, no tiene ya una
-    pausa en curso, la pausa está activa y quedan pausas hoy."""
+    """Lo que ahora se puede pausar: está bloqueado (por la sesión, horarios o límites, no por el
+    enfoque del Pomodoro), no tiene ya una pausa en curso, la pausa está activa y quedan pausas hoy."""
     if quedan(cfg, uso) <= 0:
         return []
     pausados = uso.pausados(ahora)

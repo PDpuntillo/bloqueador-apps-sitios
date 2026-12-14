@@ -142,7 +142,7 @@ object AlmacenUso {
 
     /**
      * Lo que bloquean las listas ahora: las de los perfiles activos de [estado], sin lo pausado
-     * (salvo lo que bloquean la sesión o el enfoque del Pomodoro). Vacías sin un bloqueo.
+     * (salvo lo que bloquea el enfoque del Pomodoro). Vacías sin un bloqueo.
      */
     fun bloqueadas(estado: Estado): Listas = estado.bloqueadas(pausados())
 

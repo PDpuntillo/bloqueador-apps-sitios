@@ -36,8 +36,8 @@ _DIA = 24 * 60
 _SEMANA = 7 * _DIA   # minutos de una semana
 PRINCIPAL = "Principal"   # el perfil que se crea con las listas de antes
 MAX_PERFIL = 30           # largo máximo del nombre de un perfil
-# Por qué está bloqueado algo de las listas (Estado.perfiles). Lo que bloquean la sesión y el
-# enfoque del Pomodoro no se puede pausar; lo de un horario, sí.
+# Por qué está bloqueado algo de las listas (Estado.perfiles). Lo que bloquea el enfoque del
+# Pomodoro no se puede pausar; lo de la sesión o un horario, sí.
 SESION, HORARIO, POMODORO = "sesión", "horario", "Pomodoro"
 
 
@@ -581,7 +581,8 @@ RANGOS_PAUSA = {"por_dia": (1, 10), "minutos": (1, 15)}
 
 @dataclass
 class AjustesPausa:
-    """La pausa consciente: deja usar un rato algo que bloquea un horario o un límite."""
+    """La pausa consciente: deja usar un rato algo que bloquea una sesión, un horario o un límite
+    (no el enfoque del Pomodoro)."""
     activa: bool = True
     por_dia: int = 3     # pausas por día
     minutos: int = 5     # cuánto dura cada una

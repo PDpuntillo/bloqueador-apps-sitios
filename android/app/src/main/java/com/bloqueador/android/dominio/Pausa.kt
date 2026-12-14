@@ -3,8 +3,8 @@ package com.bloqueador.android.dominio
 import org.json.JSONObject
 import java.text.Normalizer
 
-// Pausa consciente: desbloquear un rato algo que bloquea un horario o un límite, después de
-// esperar 30 segundos y escribir una frase. Nunca lo que bloquea una sesión o un enfoque del
+// Pausa consciente: desbloquear un rato algo que bloquea un horario, una sesión o un límite,
+// después de esperar 30 segundos y escribir una frase. Nunca lo que bloquea un enfoque del
 // Pomodoro.
 
 val RANGO_PAUSAS_POR_DIA = 1..10
@@ -75,8 +75,9 @@ fun esLaFrase(texto: String): Boolean = normalizarFrase(texto) == normalizarFras
 fun pausasQuedan(ajustes: AjustesPausa, hoy: UsoHoy): Int = maxOf(0, ajustes.porDia - hoy.dia.pausas)
 
 /**
- * True si [objetivo] está bloqueado ahora por algo que se puede pausar: un horario (está en las
- * listas de los perfiles activos, [Estado.listas]) o un límite agotado o de 0 minutos hoy.
+ * True si [objetivo] está bloqueado ahora por algo que se puede pausar: un horario o la sesión (está
+ * en las listas de los perfiles activos, [Estado.listas]) o un límite agotado o de 0 minutos hoy.
+ * Si además lo bloquea el enfoque del Pomodoro, igual no se puede (ver [sePuedePausar]).
  */
 fun bloqueadoPausable(objetivo: Objetivo, config: Config, estado: Estado, hoy: UsoHoy): Boolean =
     estado.listas.contiene(objetivo) || limitesQueBloquean(objetivo, config, hoy).isNotEmpty()
@@ -87,8 +88,8 @@ fun limitesQueBloquean(objetivo: Objetivo, config: Config, hoy: UsoHoy): List<Li
 
 /**
  * True si se puede pausar [objetivo] ahora: la pausa está activa, quedan pausas hoy, no está ya
- * pausado, está bloqueado por un horario o por un límite (agotado o de 0 minutos), y NO lo bloquea
- * la sesión ni el enfoque del Pomodoro (si lo bloquea un horario y además la sesión, no se puede).
+ * pausado, está bloqueado por un horario, la sesión o un límite (agotado o de 0 minutos), y NO lo
+ * bloquea el enfoque del Pomodoro (si lo bloquea la sesión y además el enfoque, no se puede).
  */
 fun sePuedePausar(objetivo: Objetivo, config: Config, estado: Estado, hoy: UsoHoy): Boolean =
     config.pausa.activa && pausasQuedan(config.pausa, hoy) > 0 && objetivo.clave !in hoy.pausados &&
@@ -97,7 +98,7 @@ fun sePuedePausar(objetivo: Objetivo, config: Config, estado: Estado, hoy: UsoHo
 /**
  * Lo que desbloquea una pausa de [objetivo]: él primero y, si es de un servicio de "Agregar
  * rápido" ([servicioDe]), lo demás de ese servicio que está en tus listas o límites y ahora está
- * bloqueado y se puede pausar (con las mismas reglas: no lo bloquean la sesión ni el enfoque). Así
+ * bloqueado y se puede pausar (con las mismas reglas: no lo bloquea el enfoque del Pomodoro). Así
  * pausar la app de Instagram también deja pasar instagram.com y cdninstagram.com, sin los que no
  * carga nada. Las partes no se agregan. Vacía si [objetivo] no se puede pausar ([sePuedePausar]).
  */

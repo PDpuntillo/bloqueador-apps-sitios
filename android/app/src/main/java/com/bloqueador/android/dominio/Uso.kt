@@ -278,8 +278,9 @@ data class Historial(
  * El uso de hoy visto en un momento: la [fecha], su [dia] y cuándo estuvo a la vista por última
  * vez cada clave ([vistos], en ms de un reloj que no salta, igual que [ahoraMs]). Con eso se sabe
  * qué le queda a cada límite y si está agotado. [pausados] son las claves de los objetivos con una
- * pausa consciente en curso: ningún límite (ni horario) los bloquea mientras dure. Es inmutable:
- * lo leen a la vez el servicio de accesibilidad, la VPN y la interfaz.
+ * pausa consciente en curso: ningún límite, horario ni sesión los bloquea mientras dure (solo el
+ * enfoque del Pomodoro). Es inmutable: lo leen a la vez el servicio de accesibilidad, la VPN y la
+ * interfaz.
  */
 data class UsoHoy(
     val fecha: LocalDate,

@@ -113,12 +113,16 @@ data class Estado(
     val perfiles: Map<String, Set<String>> = emptyMap(),
     /** La unión de las listas de los perfiles activos: lo que bloquea este bloqueo (sin contar pausas). */
     val listas: Listas = Listas.VACIAS,
-    /** Las listas de los perfiles de la sesión y del enfoque del Pomodoro: eso no se puede pausar. */
+    /**
+     * Las listas de los perfiles del enfoque del Pomodoro: eso no se puede pausar. Lo de la sesión
+     * y de los horarios, sí.
+     */
     val firmes: Listas = Listas.VACIAS,
 ) {
     /**
      * Lo que bloquean las listas ahora: [listas] sin los objetivos pausados ([pausados], claves),
-     * salvo los que también están en las [firmes] (una pausa no vale contra la sesión ni el enfoque).
+     * salvo los que también están en las [firmes] (una pausa no vale contra el enfoque del
+     * Pomodoro). Una pausa vale contra los horarios y la sesión, aunque hayan empezado después.
      */
     fun bloqueadas(pausados: Set<String>): Listas = if (pausados.isEmpty()) listas else firmes + listas.sin(pausados)
 
@@ -327,7 +331,7 @@ data class Config(
         val perfilesActivos = LinkedHashMap<String, Set<String>>()
         perfiles.forEach { p -> porPerfil[p.nombre]?.let { perfilesActivos[p.nombre] = it.sortedBy(::ordenMotivo).toSet() } }
         val listas = perfilesActivos.keys.fold(Listas.VACIAS) { a, n -> a + listasDe(n) }
-        val firmes = perfilesActivos.filterValues { MOTIVO_SESION in it || MOTIVO_POMODORO in it }.keys
+        val firmes = perfilesActivos.filterValues { MOTIVO_POMODORO in it }.keys
             .fold(Listas.VACIAS) { a, n -> a + listasDe(n) }
         fun crear(hasta: LocalDateTime?, permanente: Boolean = false) = Estado(
             true, hasta, enumerar(motivos.sortedBy(::ordenMotivo)), permanente, perfilesActivos, listas, firmes,

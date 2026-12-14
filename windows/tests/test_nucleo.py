@@ -2283,7 +2283,24 @@ class TestMotorFase3(unittest.TestCase):
         guardado = uso.AlmacenUso(os.path.join(self.dir, "uso.json")).datos
         self.assertEqual((guardado.pausas_activas, guardado.dias["2026-11-16"].pausas), ({}, 1))
 
-    def test_una_sesion_que_empieza_durante_la_pausa_bloquea(self):
+    def test_pausa_de_una_sesion(self):
+        self.abiertos = [(7, "Juego.exe")]
+        m = self.motor([], VentanaFalsa(programa="juego.exe", titulo="Juego"),
+                       perfiles=listas(sitios=["x.com"], apps=["juego.exe"]), sesion_fin=minutos(self.T, 60).isoformat())
+        m.paso(self.T)
+        self.assertEqual(self.cerrados, [7])                          # lo bloquea la sesión
+        self.assertEqual(m.motivos, {"app:juego.exe": {"sesión"}, "sitio:x.com": {"sesión"}})
+        self.assertEqual(pausa.pausables(m.almacen.cfg, m.motivos, m.uso.datos, self.T), ["app:juego.exe", "sitio:x.com"])
+        self.assertEqual(pausa.pausar(m.almacen.cfg, m.uso.datos, "app:juego.exe", self.T), minutos(self.T, 5))
+        self.abiertos = [(8, "Juego.exe")]
+        m.paso(minutos(self.T, 0, 1))
+        self.assertEqual(self.cerrados, [7])                          # en pausa no se cierra
+        self.assertIn("0.0.0.0 x.com", self.hosts_txt())              # lo demás de la sesión sigue bloqueado
+        self.assertEqual(m.uso.datos.pausas_hoy(), 1)                 # cuenta como cualquier pausa
+        _, cerradas = m.paso(minutos(self.T, 5))                      # terminó: la sesión vuelve a cerrarlo
+        self.assertEqual((cerradas, self.cerrados), (["Juego.exe"], [7, 8]))
+
+    def test_una_sesion_que_empieza_durante_la_pausa_no_la_corta(self):
         self.abiertos = [(7, "Juego.exe")]
         m = self.motor([], VentanaFalsa(programa="juego.exe", titulo="Juego"), perfiles=listas(apps=["juego.exe"]),
                        horarios=[Horario([0], "09:00", "12:00")])
@@ -2294,8 +2311,25 @@ class TestMotorFase3(unittest.TestCase):
         self.assertEqual(self.cerrados, [7])
         m.almacen.cfg.sesion_fin = minutos(self.T, 60).isoformat()
         m.paso(minutos(self.T, 0, 2))
-        self.assertEqual(self.cerrados, [7, 8])                       # la sesión no se puede pausar
-        self.assertEqual(pausa.pausables(m.almacen.cfg, m.motivos, m.uso.datos, self.T), [])
+        self.assertEqual(self.cerrados, [7])                          # la sesión no le gana a la pausa
+        self.assertEqual((m.motivos, m.pausados), ({"app:juego.exe": {"horario", "sesión"}}, {"app:juego.exe"}))
+        _, cerradas = m.paso(minutos(self.T, 5))                      # al terminar la pausa, sí bloquea
+        self.assertEqual((cerradas, self.cerrados), (["Juego.exe"], [7, 8]))
+
+    def test_un_enfoque_que_empieza_durante_la_pausa_bloquea(self):
+        self.abiertos = [(7, "Juego.exe")]
+        m = self.motor([], VentanaFalsa(programa="juego.exe", titulo="Juego"), perfiles=listas(apps=["juego.exe"]),
+                       sesion_fin=minutos(self.T, 60).isoformat())
+        m.paso(self.T)
+        pausa.pausar(m.almacen.cfg, m.uso.datos, "app:juego.exe", self.T)
+        self.abiertos = [(8, "Juego.exe")]
+        m.paso(minutos(self.T, 0, 1))
+        self.assertEqual(self.cerrados, [7])
+        m.almacen.cfg.pomodoro.inicio = minutos(self.T, 0, 2).isoformat()
+        m.paso(minutos(self.T, 0, 2))
+        self.assertEqual(self.cerrados, [7, 8])                       # el enfoque del Pomodoro manda sobre la pausa
+        self.assertEqual((m.motivos, m.pausados), ({"app:juego.exe": {"sesión", "Pomodoro"}}, {"app:juego.exe"}))
+        self.assertFalse(pausa.se_puede_pausar(m.motivos["app:juego.exe"]))
 
     def test_pausa_en_un_compartido_libera_solo_ese_objetivo(self):
         redes = Limite(["sitio:instagram.com", "sitio:x.com"], "Redes", aperturas=1)
@@ -2366,9 +2400,10 @@ class TestPausa(unittest.TestCase):
         self.assertEqual(motivos, {"sitio:a.com": {"sesión", "límite"}, "app:discord.exe": {"sesión"},
                                    "sitio:b.com": {"horario"}, "parte:youtube_shorts": {"horario"},
                                    "sitio:c.com": {"horario", "Pomodoro"}, "app:steam.exe": {"límite"}})
-        # Sí: lo de un horario (también una parte) o un límite. No: lo de la sesión o el enfoque,
-        # aunque además lo bloquee un horario o un límite.
-        self.assertEqual(pausa.pausables(cfg, motivos, u, t), ["app:steam.exe", "parte:youtube_shorts", "sitio:b.com"])
+        # Sí: lo de la sesión, un horario (también una parte) o un límite. No: lo del enfoque del
+        # Pomodoro, aunque además lo bloquee un horario.
+        self.assertEqual(pausa.pausables(cfg, motivos, u, t), ["app:discord.exe", "app:steam.exe", "parte:youtube_shorts",
+                                                              "sitio:a.com", "sitio:b.com"])
         cfg.pausa = AjustesPausa(False)
         self.assertEqual(pausa.pausables(cfg, motivos, u, t), [])
         cfg.pausa = AjustesPausa(True, 2, 5)
@@ -2376,9 +2411,40 @@ class TestPausa(unittest.TestCase):
         self.assertEqual((pausa.quedan(cfg, u), pausa.pausables(cfg, motivos, u, t)), (0, []))
         u.hoy.pausas = 1
         u.pausas_activas["sitio:b.com"] = minutos(t, 3)
-        self.assertEqual(pausa.pausables(cfg, motivos, u, t), ["app:steam.exe", "parte:youtube_shorts"])
-        self.assertEqual(pausa.bloqueados(motivos, {"sitio:b.com", "sitio:c.com"}), set(motivos) - {"sitio:b.com"})
+        self.assertEqual(pausa.pausables(cfg, motivos, u, t), ["app:discord.exe", "app:steam.exe", "parte:youtube_shorts",
+                                                              "sitio:a.com"])
+        self.assertEqual(pausa.bloqueados(motivos, {"sitio:b.com", "sitio:c.com", "app:discord.exe"}),
+                         set(motivos) - {"sitio:b.com", "app:discord.exe"})
         self.assertEqual(pausa.texto_motivos({"límite", "horario"}), "horario y límite diario")
+        self.assertEqual(pausa.texto_motivos({"límite", "sesión"}), "sesión de concentración y límite diario")
+
+    def test_la_sesion_se_puede_pausar_pero_no_el_enfoque(self):
+        t = self.T
+        cfg = Config(perfiles=listas(sitios=["x.com"], apps=["discord.exe"]), sesion_fin=minutos(t, 60).isoformat(),
+                     pausa=AjustesPausa(True, 3, 5))
+        u = Uso()
+        # Solo la sesión: se pausa igual que un horario o un límite (mismos minutos, misma cuenta del día).
+        motivos = pausa.motivos_de_bloqueo(cfg, cfg.estado(t), [])
+        self.assertEqual(motivos, {"app:discord.exe": {"sesión"}, "sitio:x.com": {"sesión"}})
+        self.assertEqual(pausa.pausables(cfg, motivos, u, t), ["app:discord.exe", "sitio:x.com"])
+        self.assertEqual(pausa.pausar(cfg, u, "app:discord.exe", t), minutos(t, 5))
+        self.assertEqual((u.pausas_hoy(), pausa.quedan(cfg, u)), (1, 2))
+        self.assertEqual(pausa.bloqueados(motivos, u.pausados(t)), {"sitio:x.com"})
+        # La sesión y el enfoque del Pomodoro a la vez: no se puede pausar, y el enfoque manda sobre
+        # la pausa que ya estaba en curso.
+        cfg.pomodoro = Pomodoro(t.isoformat())
+        motivos = pausa.motivos_de_bloqueo(cfg, cfg.estado(t), [])
+        self.assertEqual(motivos, {"app:discord.exe": {"sesión", "Pomodoro"}, "sitio:x.com": {"sesión", "Pomodoro"}})
+        self.assertEqual(pausa.pausables(cfg, motivos, u, t), [])
+        self.assertIsNone(pausa.pausar(cfg, u, "sitio:x.com", t))
+        self.assertEqual(pausa.bloqueados(motivos, u.pausados(t)), {"app:discord.exe", "sitio:x.com"})
+        # Solo el enfoque del Pomodoro, tampoco.
+        cfg.sesion_fin = None
+        motivos = pausa.motivos_de_bloqueo(cfg, cfg.estado(t), [])
+        self.assertEqual(motivos, {"app:discord.exe": {"Pomodoro"}, "sitio:x.com": {"Pomodoro"}})
+        self.assertEqual(pausa.pausables(cfg, motivos, u, t), [])
+        self.assertIsNone(pausa.pausar(cfg, u, "sitio:x.com", t))
+        self.assertEqual(u.pausas_hoy(), 1)
 
     def test_pausar_cuenta_y_vence(self):
         t = self.T
@@ -2428,10 +2494,16 @@ class TestPausa(unittest.TestCase):
 
     def test_el_resto_del_servicio_se_pausa_solo_si_se_puede(self):
         t = self.T
-        # twitter.com lo bloquea la sesión: no se pausa. Lo que no está bloqueado tampoco.
+        # twitter.com lo bloquea la sesión: se pausa junto con x.com (aunque a x.com lo bloquee un horario).
         cfg = Config(perfiles=[Perfil("Principal", ["x.com"]), Perfil("Foco", ["twitter.com"])],
                      horarios=[Horario([0], "09:00", "12:00")], sesion_fin=minutos(t, 60).isoformat(),
                      sesion_perfil="Foco")
+        u = Uso()
+        fin = pausa.pausar(cfg, u, "sitio:x.com", t)
+        self.assertEqual(u.pausas_activas, {"sitio:x.com": fin, "sitio:twitter.com": fin})
+        # twitter.com lo bloquea el enfoque del Pomodoro: no se pausa. Lo que no está bloqueado tampoco.
+        cfg = Config(perfiles=[Perfil("Principal", ["x.com"]), Perfil("Foco", ["twitter.com"])],
+                     horarios=[Horario([0], "09:00", "12:00")], pomodoro=Pomodoro(t.isoformat(), perfil="Foco"))
         u = Uso()
         fin = pausa.pausar(cfg, u, "sitio:x.com", t)
         self.assertEqual(u.pausas_activas, {"sitio:x.com": fin})
@@ -2751,14 +2823,18 @@ class TestInterfazFase3(unittest.TestCase):
         # El aviso de "se cerró" menciona la pausa solo si se puede pausar.
         u = de_hoy(pausas=1)
         v = self.ventana(Config(), uso_hoy=u)
-        v.motor.motivos = {"app:steam.exe": {"límite"}, "app:x.exe": {"sesión", "horario"}}
+        v.motor.motivos = {"app:steam.exe": {"límite"}, "app:x.exe": {"sesión", "horario"},
+                           "app:y.exe": {"sesión", "Pomodoro"}, "app:z.exe": {"Pomodoro"}}
         ahora = datetime(2026, 11, 16, 10)
-        self.assertEqual(v._con_pausa("app:steam.exe", "Vuelve mañana.", ahora),
-                         "Vuelve mañana.\nSi de verdad lo necesitas: «Pausa consciente…» en el Bloqueador (2 de 3 hoy).")
-        self.assertEqual(v._con_pausa("app:x.exe", "Vuelve mañana.", ahora), "Vuelve mañana.")
+        con = "Vuelve mañana.\nSi de verdad lo necesitas: «Pausa consciente…» en el Bloqueador (2 de 3 hoy)."
+        self.assertEqual(v._con_pausa("app:steam.exe", "Vuelve mañana.", ahora), con)
+        self.assertEqual(v._con_pausa("app:x.exe", "Vuelve mañana.", ahora), con)          # la sesión, también
+        for fijo in ("app:y.exe", "app:z.exe"):                                            # el enfoque, no
+            self.assertEqual(v._con_pausa(fijo, "Vuelve mañana.", ahora), "Vuelve mañana.")
         self.assertTrue(v._con_pausa("app:steam.exe", None, ahora).startswith("Si de verdad"))
         u.hoy.pausas = 3
         self.assertEqual(v._con_pausa("app:steam.exe", "Vuelve mañana.", ahora), "Vuelve mañana.")
+        self.assertEqual(v._con_pausa("app:x.exe", "Vuelve mañana.", ahora), "Vuelve mañana.")
 
     def test_espera_y_frase(self):
         self.assertFalse(interfaz.listo_para_pausar(29.9, pausa.FRASE, True))
@@ -2805,6 +2881,8 @@ class TestInterfazFase3(unittest.TestCase):
         cfg.pausa.activa = False
         self.assertIn("desactivada", interfaz.texto_pausas(cfg, de_hoy()))
         self.assertIn("desactivada", interfaz.texto_pausas_historial(cfg, de_hoy()))
+        self.assertIn("algo que bloquea una sesión, un horario o un límite (no el enfoque del Pomodoro)",
+                      interfaz.COMO_FUNCIONA)
 
     def test_cuenta_con_el_pomodoro_aunque_no_haya_nada_a_la_vista(self):
         v = TestInterfazCuenta.ventana(self, en_pantalla=[])

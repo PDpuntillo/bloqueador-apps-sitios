@@ -55,8 +55,8 @@ COMO_FUNCIONA = (
     "las 00:00 (con 0 minutos, todo el día). Mientras tanto el programa tampoco se puede cerrar.\n\n"
     "•  El Pomodoro alterna enfoques (bloquean su perfil) y descansos. Un enfoque no se puede parar; un "
     "descanso, sí.\n\n"
-    "•  La pausa consciente deja usar un rato algo que bloquea un horario o un límite, después de esperar "
-    "30 segundos y escribir una frase.\n\n"
+    "•  La pausa consciente deja usar un rato algo que bloquea una sesión, un horario o un límite (no el "
+    "enfoque del Pomodoro), después de esperar 30 segundos y escribir una frase.\n\n"
     "•  El historial solo mide lo que está en tus listas o en algún límite, y guarda 8 semanas.\n\n"
     "•  Si una página ya estaba abierta, puede tardar un poco en bloquearse: recárgala.")
 
@@ -774,7 +774,7 @@ class DialogoPausa(tk.Toplevel):
                       text="Ahora no hay nada que puedas pausar.").pack(anchor="w")
         if fijos:
             ttk.Label(cuerpo, style="Ayuda.TLabel", justify="left", wraplength=ancho,
-                      text="Lo que bloquea una sesión de concentración o el enfoque del Pomodoro no se puede "
+                      text="Lo que bloquea el enfoque del Pomodoro no se puede "
                            f"pausar: {', '.join(nombre_objetivo(c) for c in fijos)}.").pack(anchor="w", pady=(4, 0))
         if not self.claves:
             # Sin nada que pausar, ni la espera ni la frase: solo se puede cerrar.
@@ -1202,8 +1202,8 @@ class App(tk.Tk):
         ttk.Label(fila, text="minutos cada una").pack(side="left", padx=(6, 0))
         ttk.Button(fila, text="Guardar", command=self._guardar_pausa).pack(side="right")
         ttk.Label(marco, style="Ayuda.TLabel", justify="left", wraplength=ancho - self.px(30),
-                  text="Para usar un rato algo que bloquea un horario o un límite: esperas 30 segundos y escribes "
-                       f"«{pausa.FRASE}». Lo que bloquea una sesión o el enfoque del Pomodoro no se "
+                  text="Para usar un rato algo que bloquea una sesión, un horario o un límite: esperas 30 "
+                       f"segundos y escribes «{pausa.FRASE}». Lo que bloquea el enfoque del Pomodoro no se "
                        "puede pausar. Activarla o darle más pausas o minutos solo se puede sin bloqueo activo y "
                        "un día en que nada se agotó ni te bloqueó y no usaste pausas.").pack(anchor="w", pady=(6, 0))
 
@@ -1726,7 +1726,7 @@ class App(tk.Tk):
         fin = pausa.pausar(cfg, uso, clave, ahora)
         if fin is None:
             messagebox.showwarning("No se puede pausar", f"{nombre_objetivo(clave)} ya no se puede pausar: "
-                                   "puede que ya no esté bloqueado, que lo bloquee una sesión o un enfoque, o "
+                                   "puede que ya no esté bloqueado, que lo bloquee un enfoque del Pomodoro o "
                                    "que no te queden pausas hoy.", parent=self)
             return False
         # Los otros dominios del mismo servicio (X y Twitter) se pausan junto con él.

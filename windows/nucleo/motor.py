@@ -2,7 +2,7 @@
 
 Lo bloqueado es la unión de las listas de los perfiles activos (sesión, horarios activos y enfoque
 del Pomodoro) y de los objetivos de los límites que hoy bloquean, menos lo que tiene una pausa
-consciente en curso (salvo que lo bloquee la sesión o el enfoque del Pomodoro).
+consciente en curso (salvo que lo bloquee el enfoque del Pomodoro).
 """
 from __future__ import annotations
 

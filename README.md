@@ -30,11 +30,11 @@ Las dos versiones tienen las mismas funciones y las mismas reglas:
   gráfico de los últimos 7 días. La **racha** son los días seguidos sin agotar ningún límite (los de
   0 minutos no la cortan). Solo se mide lo que está en tus listas o tus límites: ni otras apps ni
   las páginas que visitas.
-- **Pausa consciente.** Si algo está bloqueado por un horario, un límite o una parte, puedes pedir
-  una pausa: esperas 30 segundos, escribes *"Elijo usar esto ahora a propósito"* y tienes 5 minutos
-  solo para eso (si es un servicio de *Agregar rápido*, para todo el servicio: la app y sus
-  dominios). Hasta 3 por día (se puede cambiar). **No** existe durante una sesión de
-  concentración ni durante el enfoque del Pomodoro.
+- **Pausa consciente.** Si algo está bloqueado por una sesión de concentración, un horario, un
+  límite o una parte, puedes pedir una pausa: esperas 30 segundos, escribes *"Elijo usar esto ahora
+  a propósito"* y tienes 5 minutos solo para eso (si es un servicio de *Agregar rápido*, para todo
+  el servicio: la app y sus dominios). Hasta 3 por día (se puede cambiar). **No** existe durante el
+  enfoque del Pomodoro.
 - **Cuenta regresiva en pantalla.** Una esquina muestra cuánto le queda a lo que tiene límite y
   estás usando, el enfoque o descanso del Pomodoro y cuánto le queda a una pausa.
 

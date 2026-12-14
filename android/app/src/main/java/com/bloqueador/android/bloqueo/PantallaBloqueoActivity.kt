@@ -80,7 +80,7 @@ import java.time.LocalDateTime
  * bloqueada, o algo cuyo límite de hoy se acabó (tiempo, aperturas, o 0 minutos hoy). La abre
  * [ServicioAccesibilidad] directamente encima de la app, sin pulsar inicio antes.
  *
- * Si lo tapado se puede pausar (lo bloquea un horario o un límite, no la sesión ni el enfoque del
+ * Si lo tapado se puede pausar (lo bloquea un horario, la sesión o un límite, no el enfoque del
  * Pomodoro, y quedan pausas hoy), ofrece la pausa consciente: 30 segundos de espera, la frase y
  * unos minutos sin bloquear solo eso. Al pausar se cierra y vuelves a lo que estabas usando.
  *
@@ -389,8 +389,8 @@ private fun PantallaBloqueo(
     val hoy = AlmacenUso.hoy()
     val tapado = objetivo?.let(Objetivo::desdeClave)
     val activo = sigueBloqueado(config, estado, claveLimite, tapado, hoy)
-    // La pausa consciente: solo si este objetivo se puede pausar ahora (no si lo bloquea la sesión
-    // o el enfoque del Pomodoro, ni sin pausas hoy). Si se abre con otro objetivo, empieza de cero.
+    // La pausa consciente: solo si este objetivo se puede pausar ahora (no si lo bloquea el enfoque
+    // del Pomodoro, ni sin pausas hoy). Si se abre con otro objetivo, empieza de cero.
     // Si es de un servicio de "Agregar rápido", la pausa también desbloquea lo demás de ese
     // servicio (la app y sus sitios), y se nombra el servicio.
     val aPausar = if (activo && tapado != null) objetivosAPausar(tapado, config, estado, hoy) else emptyList()
