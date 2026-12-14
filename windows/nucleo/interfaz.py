@@ -776,6 +776,14 @@ class DialogoPausa(tk.Toplevel):
             ttk.Label(cuerpo, style="Ayuda.TLabel", justify="left", wraplength=ancho,
                       text="Lo que bloquea una sesión de concentración o el enfoque del Pomodoro no se puede "
                            f"pausar: {', '.join(nombre_objetivo(c) for c in fijos)}.").pack(anchor="w", pady=(4, 0))
+        if not self.claves:
+            # Sin nada que pausar, ni la espera ni la frase: solo se puede cerrar.
+            botones = ttk.Frame(cuerpo)
+            botones.pack(anchor="e", pady=(16, 0))
+            ttk.Button(botones, text="Cerrar", command=self.destroy).pack(side="right")
+            self.bind("<Escape>", lambda _e: self.destroy())
+            mostrar_dialogo(self, app)
+            return
         ttk.Separator(cuerpo).pack(fill="x", pady=10)
         self.lbl_espera = ttk.Label(cuerpo, style="Titulo.TLabel")
         self.lbl_espera.pack(anchor="w")
